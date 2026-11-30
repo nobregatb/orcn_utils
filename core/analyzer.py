@@ -3365,7 +3365,7 @@ class AnalisadorRequerimentos:
                 if tipo_erro == 1:
                     secao_latex += (
                         f"    \\item O e-mail {escapar_latex(email)} "
-                        "não é válido, deve-se informar um e-mail do próprio fabricante.\n"
+                        "não é válido, deve-se informar um e-mail do próprio fabricante no respectivo cadastro no Certifica.\n"
                     )
                 elif tipo_erro == 2:
                     secao_latex += (

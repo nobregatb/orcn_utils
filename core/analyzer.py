@@ -214,6 +214,18 @@ def _validar_campos_cadastrais(
     )
     campos_nao_encontrados = {}
 
+    def valor_cadastral_encontrado(campo: str, valor: str) -> bool:
+        if campo == "CNPJ":
+            match = re.fullmatch(r"(.*\d{4})\s*[-–]\s*(\d{2})", valor)
+            if match:
+                padrao_cnpj = (
+                    re.escape(match.group(1))
+                    + r"\s*[-–]\s*"
+                    + re.escape(match.group(2))
+                )
+                return re.search(padrao_cnpj, texto_cct) is not None
+        return valor in texto_cct
+
     for bloco, campos in campos_por_bloco:
         dados_bloco = dados_requerimento.get(bloco)
         if not isinstance(dados_bloco, dict):
@@ -226,7 +238,7 @@ def _validar_campos_cadastrais(
             if any(
                 item is not None
                 and str(item).strip()
-                and str(item) not in texto_cct
+                and not valor_cadastral_encontrado(campo, str(item))
                 for item in valores
             ):
                 campos_bloco_nao_encontrados.append(campo)

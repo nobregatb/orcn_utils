@@ -164,6 +164,23 @@ class ValidarCamposCertificadoTest(unittest.TestCase):
             {"fabricante": ["CNPJ"]},
         )
 
+    def test_cnpj_aceita_hifen_ou_travessao_com_espacos_no_separador(self):
+        dados_requerimento = {
+            "fabricante": {"CNPJ": "12.345.678/0001-90"},
+        }
+
+        for cnpj_cct in (
+            "12.345.678/0001-90",
+            "12.345.678/0001–90",
+            "12.345.678/0001 - 90",
+            "12.345.678/0001 – 90",
+        ):
+            with self.subTest(cnpj_cct=cnpj_cct):
+                self.assertEqual(
+                    _validar_campos_cadastrais(dados_requerimento, cnpj_cct),
+                    {},
+                )
+
     def test_ignora_campos_vazios_e_compara_valores_literalmente(self):
         dados_requerimento = {
             "fabricante": {

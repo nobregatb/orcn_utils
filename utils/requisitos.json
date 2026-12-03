@@ -1,5 +1,8 @@
 [
   {
+    "equipamento": "EQ090",
+    "norma": ["ato946", "ato8385", "ato943", "ato944", "ato2921", "ato1120", "ato17087", "ato77"]
+  },{
     "equipamento": "EQ093",
     "norma": ["ato17865","ato1120", "resolucao680", "ato17087", "ato14448", "ato77"]
   },

@@ -215,15 +215,12 @@ def _validar_campos_cadastrais(
     campos_nao_encontrados = {}
 
     def valor_cadastral_encontrado(campo: str, valor: str) -> bool:
-        if campo == "CNPJ":
-            match = re.fullmatch(r"(.*\d{4})\s*[-–]\s*(\d{2})", valor)
-            if match:
-                padrao_cnpj = (
-                    re.escape(match.group(1))
-                    + r"\s*[-–]\s*"
-                    + re.escape(match.group(2))
-                )
-                return re.search(padrao_cnpj, texto_cct) is not None
+        digitos = re.sub(r"\D", "", valor)
+        if len(digitos) == 14 and (
+            campo == "CNPJ" or campo == "CPF/CPNJ Solicitante"
+        ):
+            padrao_cnpj = r"(?<!\d)" + r"\W*".join(digitos) + r"(?!\d)"
+            return re.search(padrao_cnpj, texto_cct) is not None
         return valor in texto_cct
 
     for bloco, campos in campos_por_bloco:

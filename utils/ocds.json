@@ -166,5 +166,12 @@
     "sigla": "7C",
     "email": "7compliance.com",
     "data_atualizacao": "10/11/2026"
+  },
+  {
+    "cnpj": "04.848.581/0001-77",
+    "nome": "Associação de Certificação de Produtos Para Telecomunicacoes, Radiodifusao, Cinema, Video, Tecnologia de Certificacao e Pesquisa",
+    "sigla": "CTCP",
+    "email": "ctcp.org.br",
+    "data_atualizacao": "07/12/2026"
   }
 ]

@@ -242,8 +242,8 @@ class ValidarCamposCertificadoTest(unittest.TestCase):
         )
 
         self.assertIn(
-            r'\item "UNIDADES FABRIS" do Fabricante '
-            "informado(s) no Certifica não consta(m) no CCT - favor verificar/corrigir, "
+            r'\item Há divergência(s) entre as "UNIDADES FABRIS" do Fabricante '
+            "informado(s) no Certifica no Certifica e no CCT - favor verificar/corrigir, "
             "nos termos do item 6.6.8.1. do Ato nº 4083, de 31 de julho de 2020.",
             secao,
         )

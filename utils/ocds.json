@@ -173,5 +173,12 @@
     "sigla": "CTCP",
     "email": "ctcp.org.br",
     "data_atualizacao": "07/12/2026"
+  },
+  {
+    "cnpj": "31.639375/0001-20",
+    "nome": "Apta",
+    "sigla": "APTA",
+    "email": "apta-ocp.com.br",
+    "data_atualizacao": "10/12/2026"
   }
 ]

@@ -881,7 +881,7 @@
       "url": "https://informacoes.anatel.gov.br/legislacao/resolucoes/2009/149-resolucao-529",
       "entidade": "Anatel",
       "status": "revogada"
-    },  
+    },
     {
       "id": "resolucao533",
       "nome": "Resolução nº 533, de 10 de setembro de 2009",
@@ -994,14 +994,14 @@
       "entidade": "Anatel",
       "status": "vigente"
     },
-  {
+    {
       "id": "resolucao686",
-      "nome": "Resolução nº 686, de 13 de outubro de 2017,foi Revogada pela Resolução nº 752/2022",
+      "nome": "Resolução nº 686, de 13 de outubro de 2017, foi Revogada pela Resolução nº 752/2022",
       "descricao": "Revogar Normas e Regulamentos Técnicos de Certificação de Produtos para Telecomunicações",
       "url": "https://informacoes.anatel.gov.br/legislacao/resolucoes/2017/936-resolucao-6800",
       "entidade": "Anatel",
-      "status": "vigente"
-    },    
+      "status": "revogada"
+    },
     {
       "id": "resolucao688",
       "nome": "Revogada pela Resolução nº 759, de 19 de janeiro de 2023",

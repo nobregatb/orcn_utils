@@ -3,7 +3,8 @@ Este projeto automatiza o download de anexos de requerimentos do sistema SCH da 
 
 ## Orientações gerais
 - TODOS os import devem estar no cabeçalho dos arquivos .py. Nenhum import pode estar aninhado no meio do código.
-- NUNCA crie arquivos .md ou .txt SEM autorização PRÉVIA
+- NUNCA faça commits de código.
+- NUNCA crie arquivos .md ou .txt SEM autorização PRÉVIA.
 - NUNCA deixe o código com PROBLEMAS, após a intervenção.
 - A inclusão de uma funcionalidade não pode remover uma outra já existente. A não ser que seja explicitamente autorizado.
 - O arquivo const.py NÃO pode possuir funções, apenas constantes.

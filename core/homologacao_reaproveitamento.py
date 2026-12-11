@@ -11,9 +11,10 @@ from typing import Optional, List
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 
 try:
-    import pymupdf as fitz
+    import pymupdf as fitz  # type: ignore
     PYMUPDF_DISPONIVEL = True
 except ImportError:
+    fitz = None  # type: ignore
     PYMUPDF_DISPONIVEL = False
 
 from core.log_print import log_info, log_erro
@@ -341,7 +342,7 @@ class GerenciadorReaproveitamentoHomologacao:
         texto_completo = ""
 
         # Tenta extrair com PyMuPDF
-        if PYMUPDF_DISPONIVEL:
+        if PYMUPDF_DISPONIVEL and fitz:
             try:
                 pdf = fitz.open(caminho_pdf)
                 for pagina in pdf:
@@ -353,8 +354,10 @@ class GerenciadorReaproveitamentoHomologacao:
         # Se PyMuPDF falhar ou não estiver disponível, tenta OCR
         if not texto_completo:
             log_info(f"Tentando OCR para extrair números de {Path(caminho_pdf).name}...")
-            texto_completo = extract_pdf_content_from_ocr(Path(caminho_pdf))
-            if not texto_completo:
+            resultado_ocr = extract_pdf_content_from_ocr(Path(caminho_pdf))
+            if resultado_ocr:
+                texto_completo = resultado_ocr
+            else:
                 log_erro(f"Não foi possível extrair texto de {caminho_pdf}")
                 return []
 

@@ -247,7 +247,7 @@ class GerenciadorReaproveitamentoHomologacao:
         """
         try:
             dados = carregar_json_com_fallback(caminho_json)
-            if dados and "requerimento" in dados:
+            if isinstance(dados, dict) and "requerimento" in dados:
                 num_req = dados["requerimento"].get("num_req", "")
                 if num_req:
                     return num_req.strip()
@@ -268,7 +268,7 @@ class GerenciadorReaproveitamentoHomologacao:
         """
         try:
             dados = carregar_json_com_fallback(caminho_json)
-            if dados and "requerimento" in dados:
+            if isinstance(dados, dict) and "requerimento" in dados:
                 cod_hom = dados["requerimento"].get("cod_homologacao", "")
                 if cod_hom:
                     return cod_hom.strip()

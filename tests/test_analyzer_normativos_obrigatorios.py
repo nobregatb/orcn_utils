@@ -337,7 +337,7 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
             "Registrar explicitamente no RACT a avaliação da conformidade, ou a não aplicabilidade,",
             secao,
         )
-        self.assertIn('\\item "Norma A" - "Descrição A"', secao)
+        self.assertIn("\\item Norma A - Descrição A", secao)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ EXIGENCIA_CORRIGIR_FOTOS_EXTERNAS = (
     "meio do item 6.6.3.2. I  do Ato nº 4083, de 31 de julho de 2020."
 )
 ID_NORMA_SAR = "ato17865"
+ID_NORMA_IPV6 = "ato7971"
 FRASE_NAO_VAREJO = "Este certificado não se aplica para comercialização do produto no varejo"
 TEXTO_NAO_VAREJO = (
     f"{FRASE_NAO_VAREJO}, sendo destinado exclusivamente para assistência "
@@ -2717,10 +2718,16 @@ class AnalisadorRequerimentos:
         normas_verificadas_por_tipo: Dict[str, Set[str]],
         medicao_sar_identificada: bool = False,
         cct_desobriga_sar: bool = False,
+        cct_contem_ipv6: bool = False,
     ) -> List[Dict[str, str]]:
         """Retorna normas vigentes aplicáveis ainda não citadas no RACT."""
         normas_ract = normas_verificadas_por_tipo.get("RACT", set())
-        normas_aplicaveis = self._coletar_normas_aplicaveis_requerimento(req_dados)
+        normas_aplicaveis = set(self._coletar_normas_aplicaveis_requerimento(req_dados))
+        # A verificação do Ato 7971 depende exclusivamente da menção válida no CCT.
+        if cct_contem_ipv6:
+            normas_aplicaveis.add(ID_NORMA_IPV6)
+        else:
+            normas_aplicaveis.discard(ID_NORMA_IPV6)
         normas_obrigatorias = []
 
         for norma_id in normas_aplicaveis:
@@ -3981,6 +3988,7 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                     normas_verificadas_por_tipo,
                     medicao_sar_identificada=medicao_sar_identificada,
                     cct_desobriga_sar=bool(cct_strings_desobrigam_ato17865),
+                    cct_contem_ipv6=cct_contem_ipv6,
                 )
             )
 

@@ -1,7 +1,9 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from core.analyzer import AnalisadorRequerimentos
+from core.analyzer import AnalisadorRequerimentos, _cct_exige_declaracao_ipv6
 
 
 class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
@@ -165,11 +167,132 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
         normas = self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
             req_dados,
             {"RACT": set()},
+            cct_contem_ipv6=True,
         )
 
         self.assertEqual(
             normas,
             [{"nome": "Ato nº 7971", "descricao": "Requisitos IPv6"}],
+        )
+
+    def test_ipv6_em_outro_documento_nao_gera_exigencia_sem_ipv6_no_cct(self):
+        self.analisador.requisitos = []
+        self.analisador.equipamentos = []
+        req_dados = {
+            "documentos_analisados": [
+                {
+                    "tipo": "manual",
+                    "dados_extraidos": {
+                        "palavras_encontradas_com_normas": {
+                            "ipv6": {
+                                "contador": 1,
+                                "normas": ["ato7971"],
+                                "efeito": "aplica",
+                            },
+                        },
+                    },
+                },
+                {
+                    "tipo": "cct",
+                    "dados_extraidos": {"ipv6_exige_declaracao": False},
+                },
+            ],
+        }
+
+        normas = self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+            req_dados, {"RACT": set()}
+        )
+
+        self.assertEqual(normas, [])
+
+    def test_ipv6_no_cct_verifica_ato_no_ract_mesmo_sem_palavra_consolidada(self):
+        with patch.object(
+            self.analisador,
+            "_coletar_normas_aplicaveis_requerimento",
+            return_value={},
+        ):
+            ausente = self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+                {}, {"RACT": set()}, cct_contem_ipv6=True
+            )
+            citado = self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+                {}, {"RACT": {"ato7971"}}, cct_contem_ipv6=True
+            )
+
+        self.assertEqual(
+            ausente, [{"nome": "Ato nº 7971", "descricao": "Requisitos IPv6"}]
+        )
+        self.assertEqual(citado, [])
+
+    def test_relatorio_condiciona_exigencia_ipv6_ao_cct_e_ao_ract(self):
+        casos = [
+            (None, False, False),
+            ("Sem menção.", False, False),
+            ("Não implementa IPv6.", False, False),
+            ("Implementa IPv6.", False, True),
+            ("Não suporta IPv6. Implementa IPv6.", False, True),
+            ("Implementa IPv6.", True, False),
+        ]
+        self.analisador.requisitos = []
+        self.analisador.equipamentos = []
+        self.analisador.familias_equipamentos = []
+        self.analisador.ocds = []
+        self.analisador.ultima_verificacao_vigencia = None
+        self.analisador.tempo_inicio_analise = None
+        self.analisador.tempo_fim_analise = None
+
+        with TemporaryDirectory() as pasta:
+            self.analisador.pasta_resultados = Path(pasta)
+            for texto_cct, ato_no_ract, exigencia_esperada in casos:
+                with self.subTest(texto_cct=texto_cct, ato_no_ract=ato_no_ract):
+                    documentos = [{
+                        "tipo": "ract",
+                        "caminho": "ract.pdf",
+                        "dados_extraidos": {
+                            "normas_verificadas": ["ato7971"] if ato_no_ract else [],
+                            "palavras_encontradas_com_normas": {
+                                "ipv6": {
+                                    "contador": 1,
+                                    "normas": ["ato7971"],
+                                    "efeito": "aplica",
+                                },
+                            },
+                        },
+                    }]
+                    if texto_cct is not None:
+                        documentos.append({
+                            "tipo": "cct",
+                            "caminho": "cct.pdf",
+                            "dados_extraidos": {
+                                "ipv6_exige_declaracao": _cct_exige_declaracao_ipv6(texto_cct),
+                            },
+                        })
+                    self.analisador.resultados_analise = [{
+                        "numero_requerimento": "26.09284",
+                        "documentos_analisados": documentos,
+                    }]
+                    with patch("core.analyzer.carregar_log_downloads", return_value={}), patch.object(
+                        self.analisador, "_pdf_tem_assinatura_digital", return_value=True
+                    ):
+                        caminho = self.analisador._gerar_relatorio_latex()
+
+                    relatorio = Path(caminho).read_text(encoding="utf-8")
+                    self.assertEqual(
+                        r"\item Ato nº 7971 - Requisitos IPv6" in relatorio,
+                        exigencia_esperada,
+                    )
+
+    def test_exclusao_do_ato_ipv6_preserva_outras_normas(self):
+        with patch.object(
+            self.analisador,
+            "_coletar_normas_aplicaveis_requerimento",
+            return_value={"ato7971": [], "norma_vigente": []},
+        ):
+            normas = self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+                {}, {"RACT": set()}, cct_contem_ipv6=False
+            )
+
+        self.assertEqual(
+            normas, [{"nome": "Norma vigente", "descricao": "Descrição vigente"}]
         )
 
     def test_ato_17865_e_excluido_quando_houver_medicao_ou_desobrigacao(self):

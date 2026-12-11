@@ -33,38 +33,38 @@ from core.const import (
 from core.log_print import log_info, log_erro, log_erro_critico
 
 # ================================
-# FUNÇÕES DE VALIDAÇÃO CRÍTICA  
+# FUNÇÕES DE VALIDAÇÃO CRÍTICA
 # ================================
 
-def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=None, 
-                         dados_fabricante=None, dados_solicitante=None, 
+def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=None,
+                         dados_fabricante=None, dados_solicitante=None,
                          nome_requerimento="", contexto=""):
     """
     Valida se os dados críticos foram lidos corretamente e para a aplicação se necessário.
-    
+
     Args:
         requerimento_json: Dados do requerimento extraídos
-        dados_ocd: Dados do OCD extraídos  
+        dados_ocd: Dados do OCD extraídos
         dados_lab: Dados do laboratório extraídos
         dados_fabricante: Dados do fabricante extraídos
         dados_solicitante: Dados do solicitante extraídos
         nome_requerimento: Nome do requerimento para identificação
         contexto: Contexto da operação (download, análise, etc.)
-    
+
     Raises:
         SystemExit: Se dados críticos não forem válidos
     """
     #log_info(f"🔍 Validando dados críticos do requerimento {nome_requerimento} ({contexto})")
-    
+
     erros_criticos = []
-    
+
     # Validar requerimento_json
     if requerimento_json is not None:
         if not isinstance(requerimento_json, dict) or not requerimento_json:
             erros_criticos.append("requerimento_json não é um dicionário válido ou está vazio")
         elif not requerimento_json.get('num_req'):
             erros_criticos.append("requerimento_json não contém número do requerimento (num_req)")
-    
+
     # Validar dados_ocd
     '''if dados_ocd is not None:
         if not isinstance(dados_ocd, dict):
@@ -73,8 +73,8 @@ def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=Non
             erros_criticos.append("dados_ocd está vazio - dados do OCD são obrigatórios")
         #elif not dados_ocd.get('CNPJ') and not dados_ocd.get('Nome'):
         #    erros_criticos.append("dados_ocd não contém CNPJ nem Nome do OCD")'''
-    
-    # Validar dados_lab  
+
+    # Validar dados_lab
     '''if dados_lab is not None:
         if not isinstance(dados_lab, dict):
             erros_criticos.append("dados_lab não é um dicionário válido")
@@ -82,7 +82,7 @@ def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=Non
             erros_criticos.append("dados_lab está vazio - dados do laboratório são obrigatórios")
         #elif not dados_lab.get('Nome') and not dados_lab.get('CNPJ'):
         #    erros_criticos.append("dados_lab não contém Nome nem CNPJ do laboratório")'''
-    
+
     # Validar dados_fabricante
     if dados_fabricante is not None:
         if not isinstance(dados_fabricante, dict):
@@ -91,7 +91,7 @@ def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=Non
             erros_criticos.append("dados_fabricante está vazio - dados do fabricante são obrigatórios")
         #elif not dados_fabricante.get('Nome') and not dados_fabricante.get('CNPJ'):
         #    erros_criticos.append("dados_fabricante não contém Nome nem CNPJ do fabricante")
-    
+
     # Validar dados_solicitante
     if dados_solicitante is not None:
         if not isinstance(dados_solicitante, dict):
@@ -100,7 +100,7 @@ def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=Non
             erros_criticos.append("dados_solicitante está vazio - dados do solicitante são obrigatórios")
         #elif not dados_solicitante.get('Nome') and not dados_solicitante.get('CNPJ'):
         #    erros_criticos.append("dados_solicitante não contém Nome nem CNPJ do solicitante")
-    
+
     # Se há erros críticos, parar a aplicação
     if erros_criticos:
         log_erro_critico(f"❌ ERRO CRÍTICO no requerimento {nome_requerimento} ({contexto}):")
@@ -110,7 +110,7 @@ def validar_dados_criticos(requerimento_json=None, dados_ocd=None, dados_lab=Non
         log_erro_critico(f"   Requerimento: {nome_requerimento}")
         log_erro_critico(f"   Contexto: {contexto}")
         sys.exit(1)
-    
+
     #log_info(f"✅ Validação de dados críticos concluída com sucesso para {nome_requerimento}")
 
 # ================================
@@ -155,7 +155,7 @@ def formatar_cnpj(cnpj_numeros: str) -> str:
     """
     if not cnpj_numeros or len(cnpj_numeros) != 14:
         return cnpj_numeros
-    
+
     return f"{cnpj_numeros[:2]}.{cnpj_numeros[2:5]}.{cnpj_numeros[5:8]}/{cnpj_numeros[8:12]}-{cnpj_numeros[12:]}"
 
 
@@ -169,7 +169,7 @@ def desformatar_cnpj(cnpj_formatado: str) -> str:
     """
     if not cnpj_formatado:
         return cnpj_formatado
-    
+
     return ''.join(filter(str.isdigit, cnpj_formatado))
 
 
@@ -184,7 +184,7 @@ def escapar_latex(texto: str) -> str:
     """Escapa caracteres especiais do LaTeX."""
     if not isinstance(texto, str):
         return str(texto)
-    
+
     # Dicionário de substituições para caracteres especiais do LaTeX
     substituicoes = {
         '\\': '\\textbackslash{}',
@@ -199,11 +199,11 @@ def escapar_latex(texto: str) -> str:
         '~': '\\textasciitilde{}',
         '\u220f': r'\ensuremath{\prod}',
     }
-    
+
     # Aplicar substituições
     for char, replacement in substituicoes.items():
         texto = texto.replace(char, replacement)
-    
+
     return texto
 
 
@@ -383,13 +383,13 @@ def obter_versao_git() -> str:
             text=True,
             timeout=GIT_TIMEOUT
         )
-        
+
         if resultado.returncode == 0 and resultado.stdout.strip():
             # Pegar a primeira linha (tag mais recente)
             tags = resultado.stdout.strip().split('\n')
             if tags and tags[0]:
                 return tags[0]
-        
+
         # Fallback: tentar describe --tags
         resultado = subprocess.run(
             GIT_COMMANDS['describe'],
@@ -397,10 +397,10 @@ def obter_versao_git() -> str:
             text=True,
             timeout=GIT_TIMEOUT
         )
-        
+
         if resultado.returncode == 0 and resultado.stdout.strip():
             return resultado.stdout.strip()
-        
+
         # Se não há tags, tentar obter o hash do commit
         resultado = subprocess.run(
             GIT_COMMANDS['commit_hash'],
@@ -408,13 +408,13 @@ def obter_versao_git() -> str:
             text=True,
             timeout=GIT_TIMEOUT
         )
-        
+
         if resultado.returncode == 0 and resultado.stdout.strip():
             return f"commit-{resultado.stdout.strip()}"
-            
+
     except (subprocess.TimeoutExpired, FileNotFoundError, Exception):
         pass
-    
+
     # Fallback para versão baseada em data
     return VERSAO_PADRAO.format(datetime.now().strftime('%Y.%m.%d'))
 
@@ -465,13 +465,13 @@ def req_para_usedpath(req: str) -> str:
 def fullpath_para_req(nome_diretorio: str) -> str:
     """
     Converte nome do diretório (formato YY.num ou _YY.num) para número do requerimento (num/ano)
-    
+
     Args:
         nome_diretorio (str): Nome do diretório no formato "YY.12345" ou "_YY.12345"
-    
+
     Returns:
         str: Requerimento no formato "12345/YYYY"
-    
+
     Examples:
         >>> fullpath_para_req("25.12345")
         "12345/25"
@@ -482,19 +482,19 @@ def fullpath_para_req(nome_diretorio: str) -> str:
     """
     # Remove underscore inicial se existir
     nome_limpo = nome_diretorio.lstrip('_')
-    
+
     # Divide por ponto para separar ano e número
     partes = nome_limpo.split('.')
-    
+
     if len(partes) != 2:
         raise ValueError(f"Formato inválido: {nome_diretorio}. Esperado: 'YY.numero' ou '_YY.numero'")
-    
+
     ano_curto, numero = partes
-    
+
     # Converte ano de 2 dígitos para 4 dígitos
     # Assume que anos 00-99 são 2000-2099
     ano_completo = f"{ano_curto.zfill(2)}"
-    
+
     return f"{numero}/{ano_completo}"
 
 
@@ -509,7 +509,7 @@ def criar_pasta_se_nao_existir(req: str) -> str:
         dir_name = os.path.basename(used_path)
         new_dir_name = f"_{dir_name}"
         new_path = os.path.join(parent_dir, new_dir_name)
-        
+
         # Verificar se o diretório de destino já existe
         if not os.path.exists(new_path):
             try:
@@ -539,11 +539,11 @@ def criar_pasta_se_nao_existir(req: str) -> str:
 def carregar_json(caminho: Union[str, Path], encoding: str = 'utf-8') -> Optional[Union[Dict, List]]:
     """
     Carrega dados de um arquivo JSON de forma segura.
-    
+
     Args:
         caminho: Caminho para o arquivo JSON
         encoding: Codificação do arquivo (padrão: utf-8)
-    
+
     Returns:
         Dados do JSON ou None em caso de erro
     """
@@ -554,16 +554,16 @@ def carregar_json(caminho: Union[str, Path], encoding: str = 'utf-8') -> Optiona
         return None
 
 
-def carregar_json_com_fallback(caminho: str) -> Dict:
+def carregar_json_com_fallback(caminho: str) -> Union[Dict, List]:
     """
     Carrega arquivo JSON de configuração com logging de erro e fallback para dict vazio.
     Função migrada do AnalisadorRequerimentos para uso geral no projeto.
-    
+
     Args:
         caminho: Caminho para o arquivo JSON de configuração
-        
+
     Returns:
-        Dict com os dados do JSON ou dict vazio em caso de erro
+        Dict ou List com os dados do JSON, ou dict vazio em caso de erro
     """
     try:
         with open(caminho, 'r', encoding='utf-8') as f:
@@ -582,13 +582,13 @@ def carregar_json_com_fallback(caminho: str) -> Dict:
 def salvar_json(dados: Union[Dict, List], caminho: Union[str, Path], encoding: str = 'utf-8', indent: int = 2) -> bool:
     """
     Salva dados em um arquivo JSON de forma segura.
-    
+
     Args:
         dados: Dados para salvar
         caminho: Caminho para o arquivo JSON
         encoding: Codificação do arquivo (padrão: utf-8)
         indent: Indentação para formatação (padrão: 2)
-    
+
     Returns:
         True se salvou com sucesso, False caso contrário
     """
@@ -607,19 +607,19 @@ def salvar_json(dados: Union[Dict, List], caminho: Union[str, Path], encoding: s
 def validar_cnpj(cnpj: str) -> bool:
     """
     Valida se um CNPJ possui formato válido (apenas estrutura, não algoritmo).
-    
+
     Args:
         cnpj: CNPJ para validar (formatado ou não)
-    
+
     Returns:
         True se o formato é válido, False caso contrário
     """
     if not cnpj:
         return False
-    
+
     # Remove formatação
     cnpj_numeros = desformatar_cnpj(cnpj)
-    
+
     # Verifica se tem 14 dígitos
     return len(cnpj_numeros) == 14 and cnpj_numeros.isdigit()
 
@@ -627,10 +627,10 @@ def validar_cnpj(cnpj: str) -> bool:
 def validar_caminho_arquivo(caminho: Union[str, Path]) -> bool:
     """
     Valida se um caminho de arquivo existe e é um arquivo válido.
-    
+
     Args:
         caminho: Caminho para validar
-    
+
     Returns:
         True se é um arquivo válido, False caso contrário
     """
@@ -648,7 +648,7 @@ def extrair_normas_por_padrao(content: str) -> List[str]:
     """
     normas = []
     custom_patterns = ['ATO', 'RESOLUÇÃO']
-    
+
     # Preserva conteúdo entre parênteses para não perder referências válidas,
     # como "(Ato nº 77, 2021)", antes da aplicação da regex de normas.
     normas_section = limpar_texto(
@@ -674,8 +674,8 @@ def extrair_normas_por_padrao(content: str) -> List[str]:
                     r'(ATO|RESOLUÇÃO|RESOLUÇÕES?)\s*(?:\([^)]+\))?\s*(?:da\s+\w+\s+)?(?:|Nº|N°|NO|nº|n°|no|n.|N.)?[\s:]*(\d+)',
                     normas_section,
                     re.IGNORECASE
-                )                       
-                
+                )
+
                 # Processar cada match
                 for tipo, numero in norma_matches:
                     tipo_normalizado = tipo.lower()
@@ -683,11 +683,11 @@ def extrair_normas_por_padrao(content: str) -> List[str]:
                         tipo_normalizado = 'resolucao'
                     else:
                         tipo_normalizado = 'ato'
-                    
+
                     norma_formatada = f"{tipo_normalizado}{numero}"
                     if norma_formatada not in normas:
                         normas.append(norma_formatada)
-                
+
                 break
 
     return normas
@@ -696,10 +696,10 @@ def extrair_normas_por_padrao(content: str) -> List[str]:
 def validar_caminho_diretorio(caminho: Union[str, Path]) -> bool:
     """
     Valida se um caminho de diretório existe e é um diretório válido.
-    
+
     Args:
         caminho: Caminho para validar
-    
+
     Returns:
         True se é um diretório válido, False caso contrário
     """
@@ -717,91 +717,91 @@ def validar_caminho_diretorio(caminho: Union[str, Path]) -> bool:
 def processar_requerimentos_excel(num_req: str) -> None:
     """
     Processa requerimentos para atualização da planilha Excel ORCN.
-    
+
     Lê arquivos JSON de requerimentos e atualiza a planilha Excel se o número
     do requerimento não existir na coluna B da aba "Requerimentos-Análise".
-    
+
     Args:
         num_req (str): Número do requerimento no formato "xx.xxxxx" ou "*" para todos
-    
+
     Raises:
         ImportError: Se pandas ou openpyxl não estiverem disponíveis
         FileNotFoundError: Se arquivos necessários não forem encontrados
         ValueError: Se formato do requerimento for inválido
-    """    
-    
-    
+    """
+
+
     # Validar se arquivos e diretórios existem
     if not os.path.exists(EXCEL_PATH):
         log_info(f"Erro: Planilha não encontrada: {EXCEL_PATH}")
         return
-    
+
     if not os.path.exists(REQUERIMENTOS_PATH):
         log_info(f"Erro: Diretório de requerimentos não encontrado: {REQUERIMENTOS_PATH}")
         return
-    
+
     try:
         # Carregar planilha Excel
         df = pd.read_excel(EXCEL_PATH, sheet_name=EXCEL_SHEET_NAME)
         #log_info(f"Planilha carregada com {len(df)} linhas")
-        
+
         # Comparar os dados de B a I para permitir novo registro em outra data
         linhas_existentes = list(df.iloc[:, 1:9].itertuples(index=False, name=None))
         data_processamento = datetime.now().date()
-        
+
         # Determinar quais requerimentos processar
         if num_req == "*":
             # Processar todos os requerimentos do diretório
             #log_info("Processando todos os requerimentos do diretório...")
             requerimentos_para_processar = []
-            
+
             for item in os.listdir(REQUERIMENTOS_PATH):
                 caminho_item = os.path.join(REQUERIMENTOS_PATH, item)
                 if os.path.isdir(caminho_item) and re.match(r'^\d{2}\.\d{5}$', item):
                     requerimentos_para_processar.append(item)
-            
+
             #log_info(f"Encontrados {len(requerimentos_para_processar)} diretórios de requerimentos")
         else:
             # Processar requerimento específico
             if not re.match(r'^\d{2}\.\d{5}$', num_req):
                 log_info(f"Erro: Formato inválido do requerimento: {num_req}. Use formato xx.xxxxx")
                 return
-            
+
             requerimentos_para_processar = [num_req]
             #log_info(f"Processando requerimento específico: {num_req}")
-        
+
         # Processar cada requerimento
         requerimentos_adicionados = []
         requerimentos_ja_existentes = []
         requerimentos_com_erro = []
         novas_linhas_para_excel = []  # Armazenar linhas para adicionar diretamente no Excel
-        
+
         for req in requerimentos_para_processar:
             try:
                 # Ler arquivo JSON do requerimento
                 pasta_req = "_" + req
                 arquivo_json = os.path.join(REQUERIMENTOS_PATH, pasta_req, f"{req}.json")
-                
+
                 if not os.path.exists(arquivo_json):
                     log_info(f"Aviso: Arquivo JSON não encontrado: {arquivo_json}")
                     requerimentos_com_erro.append(req)
                     continue
-                
+
                 # Carregar dados do JSON
                 with open(arquivo_json, 'r', encoding='utf-8') as f:
                     dados_req = json.load(f)
-                
+
                 # Extrair informações do JSON conforme estrutura esperada
                 req_data = dados_req.get('requerimento', {})
                 modelos = dados_req.get('modelos', req_data.get('modelos', []))
-                
+
                 # Mapear dados do JSON para colunas da planilha
                 nova_linha = _mapear_dados_json_para_excel(
                     req_data,
                     modelos=modelos,
                     data_processamento=data_processamento,
                 )
-                
+
                 if nova_linha:
                     linha_duplicada = any(
                         all(
@@ -827,45 +827,45 @@ def processar_requerimentos_excel(num_req: str) -> None:
                 else:
                     log_info(f"Erro: Não foi possível mapear dados do requerimento {req}")
                     requerimentos_com_erro.append(req)
-                    
+
             except Exception as e:
                 log_info(f"Erro ao processar requerimento {req}: {e}")
                 requerimentos_com_erro.append(req)
-        
+
         # Salvar planilha se houver alterações
         if requerimentos_adicionados and novas_linhas_para_excel:
             # Usar openpyxl para preservar todas as abas existentes
             wb = load_workbook(EXCEL_PATH)
             ws = wb[EXCEL_SHEET_NAME]
-            
+
             # Encontrar a próxima linha vazia
             proxima_linha = ws.max_row + 1
-            
+
             # Adicionar cada nova linha diretamente no Excel
             for nova_linha in novas_linhas_para_excel:
                 for col_idx, valor in enumerate(nova_linha):
                     ws.cell(row=proxima_linha, column=col_idx + 1, value=valor)
                 ws.cell(row=proxima_linha, column=9).number_format = "dd/mm/yyyy"
                 proxima_linha += 1
-            
+
             # Salvar preservando todas as abas
             wb.save(EXCEL_PATH)
             wb.close()
             #log_info(f"Planilha atualizada com {len(requerimentos_adicionados)} novos requerimentos (todas as abas preservadas)")
         else:
             log_info("Nenhum requerimento novo para adicionar")
-        
+
         # Relatório final
         #log_info("\n=== RELATÓRIO DE PROCESSAMENTO ===")
         #log_info(f"Requerimentos processados: {len(requerimentos_para_processar)}")
         #log_info(f"Requerimentos adicionados: {len(requerimentos_adicionados)}")
         #log_info(f"Requerimentos já existentes: {len(requerimentos_ja_existentes)}")
-        #log_info(f"Requerimentos com erro: {len(requerimentos_com_erro)}")        
+        #log_info(f"Requerimentos com erro: {len(requerimentos_com_erro)}")
         #if requerimentos_adicionados:
-        #    log_info(f"Novos requerimentos: {', '.join(requerimentos_adicionados)}")        
+        #    log_info(f"Novos requerimentos: {', '.join(requerimentos_adicionados)}")
         #if requerimentos_com_erro:
         #    log_info(f"Requerimentos com erro: {', '.join(requerimentos_com_erro)}")
-            
+
     except Exception as e:
         log_info(f"Erro ao processar planilha: {e}")
 
@@ -873,10 +873,10 @@ def processar_requerimentos_excel(num_req: str) -> None:
 def _converter_para_excel(valor: Any) -> Any:
     """
     Converte valores para formatos compatíveis com Excel.
-    
+
     Args:
         valor: Valor a ser convertido
-    
+
     Returns:
         Valor convertido para formato compatível com Excel
     """
@@ -926,7 +926,7 @@ def _mapear_dados_json_para_excel(
 ) -> Optional[List[Any]]:
     """
     Mapeia dados do JSON do requerimento para formato da planilha Excel.
-    
+
     Args:
         req_data: Dados do requerimento extraídos do JSON
         modelos: Lista de modelos com os campos "Modelo Produto" e "Nome Comercial"
@@ -936,27 +936,27 @@ def _mapear_dados_json_para_excel(
         Lista com dados mapeados para colunas da planilha ou None se erro
     """
     try:
-        
-        
+
+
         # Criar linha vazia com tamanho correto (11 colunas total)
         nova_linha: List[Any] = [None] * 11
-        
+
         # Mapear campos do JSON para posições da planilha
         # Coluna A (índice 0): classificação da análise
         nova_linha[0] = "Simplificada"
-        
+
         # Coluna B (índice 1): 'Nº do Requerimento'
         nova_linha[TAB_REQUERIMENTOS['num_req']] = _converter_para_excel(req_data.get('num_req', ''))
-        
+
         # Coluna C (índice 2): 'Nº de Homologação'
         nova_linha[TAB_REQUERIMENTOS['cod_homologacao']] = _converter_para_excel(req_data.get('cod_homologacao', ''))
-        
+
         # Coluna D (índice 3): 'Nº do Certificado'
         nova_linha[TAB_REQUERIMENTOS['num_cct']] = _converter_para_excel(req_data.get('num_cct', ''))
-        
+
         # Coluna E (índice 4): 'Tipo do Produto'
         nova_linha[TAB_REQUERIMENTOS['tipo_equipamento']] = _converter_para_excel(req_data.get('tipo_equipamento', ''))
-        
+
         # Coluna F (índice 5): um par modelo/nome comercial por linha na mesma célula
         modelos = req_data.get("modelos", []) if modelos is None else modelos
         if isinstance(modelos, list):
@@ -977,24 +977,24 @@ def _mapear_dados_json_para_excel(
         else:
             valor_modelos = modelos or ""
         nova_linha[TAB_REQUERIMENTOS['modelos']] = _converter_para_excel(valor_modelos)
-        
+
         # Coluna G (índice 6): 'Solicitante'
         nova_linha[TAB_REQUERIMENTOS['solicitante']] = _converter_para_excel(req_data.get('solicitante', ''))
-        
+
         # Coluna H (índice 7): 'Fabricante'
         nova_linha[TAB_REQUERIMENTOS['fabricante']] = _converter_para_excel(req_data.get('fabricante', ''))
-        
+
         # Coluna I (índice 8): data em que o processamento foi executado
         nova_linha[TAB_REQUERIMENTOS['data']] = data_processamento or datetime.now().date()
-        
+
         # Coluna J (índice 9): permanece em branco
         nova_linha[TAB_REQUERIMENTOS['status']] = None
-        
+
         # Coluna K (índice 10): 'Tempo' - deixar vazio
         nova_linha[10] = None
-        
+
         return nova_linha
-        
+
     except Exception as e:
         log_info(f"Erro ao mapear dados JSON: {e}")
         return None
@@ -1013,7 +1013,7 @@ def get_download_log_path() -> str:
 def carregar_log_downloads() -> Dict[str, Dict]:
     """
     Carrega o log de status dos downloads dos requerimentos.
-    
+
     Returns:
         Dict[str, Dict]: Dicionário com status dos downloads por requerimento.
                         Formato: {
@@ -1036,10 +1036,10 @@ def carregar_log_downloads() -> Dict[str, Dict]:
 def salvar_log_downloads(log_data: Dict[str, Dict]) -> bool:
     """
     Salva o log de status dos downloads dos requerimentos.
-    
+
     Args:
         log_data: Dicionário com status dos downloads por requerimento
-        
+
     Returns:
         bool: True se salvou com sucesso, False caso contrário
     """
@@ -1050,10 +1050,10 @@ def salvar_log_downloads(log_data: Dict[str, Dict]) -> bool:
 def requerimento_ja_baixado(requerimento: str) -> bool:
     """
     Verifica se um requerimento já foi baixado com sucesso.
-    
+
     Args:
         requerimento: Número do requerimento no formato "num/ano"
-        
+
     Returns:
         bool: True se o requerimento já foi baixado completamente
     """
@@ -1065,84 +1065,84 @@ def requerimento_ja_baixado(requerimento: str) -> bool:
 def marcar_requerimento_em_progresso(requerimento: str) -> bool:
     """
     Marca um requerimento como em progresso no log de downloads.
-    
+
     Args:
         requerimento: Número do requerimento no formato "num/ano"
-        
+
     Returns:
         bool: True se marcou com sucesso
     """
     log_data = carregar_log_downloads()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
+
     log_data[requerimento] = {
         "status": "in_progress",
         "timestamp": timestamp,
         "arquivos_baixados": 0
     }
-    
+
     return salvar_log_downloads(log_data)
 
 
 def marcar_requerimento_concluido(requerimento: str, arquivos_baixados: int) -> bool:
     """
     Marca um requerimento como concluído no log de downloads.
-    
+
     Args:
         requerimento: Número do requerimento no formato "num/ano"
         arquivos_baixados: Quantidade de arquivos baixados
-        
+
     Returns:
         bool: True se marcou com sucesso
     """
     log_data = carregar_log_downloads()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
+
     log_data[requerimento] = {
         "status": "completed",
         "timestamp": timestamp,
         "arquivos_baixados": arquivos_baixados
     }
-    
+
     return salvar_log_downloads(log_data)
 
 
 def marcar_requerimento_com_erro(requerimento: str, erro: str) -> bool:
     """
     Marca um requerimento com erro no log de downloads.
-    
+
     Args:
         requerimento: Número do requerimento no formato "num/ano"
         erro: Mensagem de erro
-        
+
     Returns:
         bool: True se marcou com sucesso
     """
     log_data = carregar_log_downloads()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
+
     log_data[requerimento] = {
         "status": "failed",
         "timestamp": timestamp,
         "erro": erro,
         "arquivos_baixados": 0
     }
-    
+
     return salvar_log_downloads(log_data)
 
 
 def limpar_log_downloads_se_completo(requerimentos_processados: List[str]) -> bool:
     """
     Limpa o log de downloads se todos os requerimentos da lista foram concluídos.
-    
+
     Args:
         requerimentos_processados: Lista de requerimentos que foram processados na sessão atual
-        
+
     Returns:
         bool: True se o log foi limpo (todos concluídos), False caso contrário
     """
     log_data = carregar_log_downloads()
-    
+
     # Verifica se todos os requerimentos processados foram concluídos
     todos_concluidos = True
     for req in requerimentos_processados:
@@ -1150,7 +1150,7 @@ def limpar_log_downloads_se_completo(requerimentos_processados: List[str]) -> bo
         if req_status.get("status") != "completed":
             todos_concluidos = False
             break
-    
+
     if todos_concluidos and requerimentos_processados:
         # Limpa o log
         log_path = get_download_log_path()
@@ -1162,39 +1162,39 @@ def limpar_log_downloads_se_completo(requerimentos_processados: List[str]) -> bo
         except Exception as e:
             log_erro(f"Erro ao limpar log de downloads: {e}")
             return False
-    
+
     return False
 
 
 def obter_requerimentos_pendentes(todos_requerimentos: List[str]) -> List[str]:
     """
     Filtra lista de requerimentos removendo os que já foram baixados com sucesso.
-    
+
     Args:
         todos_requerimentos: Lista com todos os requerimentos encontrados
-        
+
     Returns:
         List[str]: Lista apenas com requerimentos que ainda precisam ser baixados
     """
     requerimentos_pendentes = []
     requerimentos_ja_baixados = []
-    
+
     for req in todos_requerimentos:
         if requerimento_ja_baixado(req):
             requerimentos_ja_baixados.append(req)
         else:
             requerimentos_pendentes.append(req)
-    
+
     if requerimentos_ja_baixados:
         log_info(f"✅ {len(requerimentos_ja_baixados)} requerimento(s) já baixado(s): {', '.join(requerimentos_ja_baixados)}")
-    
+
     if requerimentos_pendentes:
         log_info(f"⏳ {len(requerimentos_pendentes)} requerimento(s) pendente(s): {', '.join(requerimentos_pendentes)}")
     elif todos_requerimentos:
         log_info("✅ Todos os requerimentos já foram baixados em ciclo anterior; não há arquivos novos para baixar.")
     else:
         log_info("ℹ️ Nenhum requerimento encontrado; não há arquivos para baixar.")
-    
+
     return requerimentos_pendentes
 
 
@@ -1202,24 +1202,24 @@ def extract_pdf_content_from_ocr(pdf_path: Path) -> Optional[str]:
     """
     Extrai conteúdo de PDF usando OCR (Tesseract).
     Função utilitária reutilizável em todo o projeto.
-    
+
     Args:
         pdf_path: Path para o arquivo PDF
-        
+
     Returns:
         str com o texto extraído ou None em caso de erro
     """
     if not OCR_DISPONIVEL:
         log_erro("Dependências de OCR não disponíveis (pdf2image, pytesseract)")
         return None
-    
+
     try:
         # Configurar caminho do Tesseract se necessário
         try:
             pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH  # type: ignore
-        except:
+        except Exception:
             pass
-        
+
         # Converte cada página do PDF em imagem
         paginas = convert_from_path(pdf_path)  # type: ignore
         texto_completo = ""
@@ -1228,9 +1228,9 @@ def extract_pdf_content_from_ocr(pdf_path: Path) -> Optional[str]:
         for i, pagina in enumerate(paginas, start=1):
             texto_pagina = pytesseract.image_to_string(pagina, lang='por')  # type: ignore
             texto_completo += texto_pagina
-            
+
         return texto_completo
-    
+
     except Exception as e:
         log_erro(f"Falha ao extrair por OCR {pdf_path.name}: {e}")
         return None
@@ -1239,25 +1239,25 @@ def extract_pdf_content_from_ocr(pdf_path: Path) -> Optional[str]:
 def testar_radiacao_restrita(nome_equipamento: str) -> bool:
     """
     Testa se um equipamento é do tipo "Radiação Restrita" buscando no arquivo equipamentos.json.
-    
+
     Busca pelo nome exato do equipamento e verifica se o ID correspondente é "EQ078".
-    
+
     Args:
         nome_equipamento (str): Nome do equipamento para buscar
-        
+
     Returns:
         bool: True se o equipamento for de radiação restrita (EQ078), False caso contrário
     """
     try:
-        # Carregar dados do arquivo equipamentos.json        
+        # Carregar dados do arquivo equipamentos.json
         equipamentos = carregar_json_com_fallback(JSON_FILES['equipamentos'])
-        
+
         # Buscar equipamento por nome exato usando a função utilitária
         id_equipamento = buscar_valor(equipamentos, 'nome', nome_equipamento, 'id')
-        
+
         # Verificar se o ID encontrado é EQ093 (Radiação Restrita)
-        return id_equipamento in ['EQ093', 'EQ088', 'EQ078', 'EQ053'] 
-        
+        return id_equipamento in ['EQ093', 'EQ088', 'EQ078', 'EQ053']
+
     except Exception as e:
         log_erro(f"Erro ao testar radiação restrita para '{nome_equipamento}': {e}")
         return False

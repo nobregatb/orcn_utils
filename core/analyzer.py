@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Set
+from typing import Any, Callable, Dict, List, Optional, Tuple, Set, Union
 import subprocess
 from pydantic import ValidationError
 
@@ -81,7 +81,7 @@ FRASES_IPV6_QUE_NAO_GERAM_EXIGENCIA = (
     "naosuportaprotocoloipv6",
     "naosuportaoprotocoloipv6",
     "ipv6naoaplica",
-    
+
 )
 CAMPOS_SAR = {
     "SAR (W/kg) Cabeça",
@@ -253,42 +253,42 @@ def _validar_email_fabricante(
     Valida o e-mail do fabricante conforme as regras:
     1. Se for do domínio anatel.gov.br ou de um OCD cadastrado em OCDs.json, é inválido (tipo 1)
     2. Se não atender ao padrão básico de e-mail, é inválido (tipo 2)
-    
+
     Args:
         dados_requerimento: Dicionário com dados do requerimento (contém bloco 'fabricante')
         ocds_list: Lista de OCDs do arquivo OCDs.json
-        
+
     Returns:
         Tupla (tipo_erro, email) se houver erro, None se e-mail é válido ou ausente
         tipo_erro: 1 para domínio proibido, 2 para formato inválido
     """
     if not isinstance(dados_requerimento, dict):
         return None
-    
+
     fabricante = dados_requerimento.get("fabricante")
     if not isinstance(fabricante, dict):
         return None
-    
+
     # Procura pelo e-mail do fabricante (pode ser "E-mail", "Email", "email", etc)
     email = None
     for chave in fabricante.keys():
         if chave.lower() in ("e-mail", "email"):
             email = fabricante[chave]
             break
-    
+
     if not email or not isinstance(email, str):
         return None
-    
+
     email = email.strip()
     if not email:
         return None
-    
+
     email_normalizado = email.lower()
-    
+
     # Regra 1: Verificar se é do domínio anatel.gov.br
     if email_normalizado.endswith("@anatel.gov.br"):
         return (1, email)
-    
+
     # Regra 1: Verificar se é de um OCD cadastrado em OCDs.json
     if ocds_list and isinstance(ocds_list, list):
         for ocd in ocds_list:
@@ -297,12 +297,12 @@ def _validar_email_fabricante(
             dominio_ocd = ocd.get("email", "").strip().lower()
             if dominio_ocd and email_normalizado.endswith(f"@{dominio_ocd}"):
                 return (1, email)
-    
+
     # Regra 2: Validar se o e-mail tem formato básico válido
     # Padrão simples: algo@algo.algo
     if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email_normalizado):
         return (2, email)
-    
+
     return None
 
 
@@ -374,12 +374,12 @@ def _formatar_status_download_latex(
 
 PYMUPDF_DISPONIVEL = True
 
-try:    
+try:
     OCR_DISPONIVEL = True
     # Configurar caminho do Tesseract se necessário
     try:
         pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
-    except:
+    except Exception:
         pass
 except ImportError:
     OCR_DISPONIVEL = False
@@ -394,7 +394,7 @@ class CCTAnalyzerIntegrado:
     Versão integrada do CCTAnalyzer com todas as funcionalidades necessárias.
     Esta classe incorpora toda a lógica de análise de CCT sem dependências externas.
     """
-    
+
     def __init__(
         self,
         utils_dir: Path,
@@ -402,7 +402,7 @@ class CCTAnalyzerIntegrado:
     ):
         self.utils_dir = utils_dir
         self.ao_falhar_ao_abrir_pdf = ao_falhar_ao_abrir_pdf
-        
+
     def extract_pdf_content(self, pdf_path: Path) -> Optional[str]:
         """
         Extrai conteúdo de PDF usando PyMuPDF ou OCR como fallback.
@@ -411,21 +411,21 @@ class CCTAnalyzerIntegrado:
             if not PYMUPDF_DISPONIVEL:
                 log_erro("PyMuPDF não disponível. Tentando OCR...")
                 return extract_pdf_content_from_ocr(pdf_path)
-            
+
             #log_info(f"Extraindo conteúdo de: {pdf_path.name}")
-            
+
             with _abrir_pdf_para_analise(
                 pdf_path, self.ao_falhar_ao_abrir_pdf
             ) as pdf:
-                content = ""                              
+                content = ""
                 for pagina in pdf:
                     content += str(pagina.get_text("text")) + "\n"
                 if _pdf_requer_ocr(pdf):
                     #log_info(f"PDF aparentemente vazio, tentando OCR: {pdf_path.name}")
                     content = extract_pdf_content_from_ocr(pdf_path)
-                
+
             return content
-            
+
         except Exception as e:
             log_erro(f"Falha ao extrair {pdf_path.name}: {e}")
             return None
@@ -455,29 +455,29 @@ class CCTAnalyzerIntegrado:
             "cpqd": "CPQD",
             "associação lmp certificações": "Associação LMP Certificações"
         }
-        
+
         for ocd_key, signature in ocd_signatures.items():
             if re.search(re.escape(signature), content, re.IGNORECASE):
                 return ocd_key
-        
+
         return None
     '''
     def get_ocd_name(self, cnpj: Optional[str]) -> str:
         """Obtém nome do OCD a partir do CNPJ consultando ocds.json"""
         if not cnpj:
             return "[ERRO] CNPJ não informado"
-        
+
         ocds_file = self.utils_dir / "ocds.json"
-        
+
         try:
             if ocds_file.exists():
                 with open(ocds_file, 'r', encoding='utf-8') as f:
                     ocds_data = json.load(f)
-                
+
                 # Normalizar CNPJ de entrada (remover formatação se houver)
                 cnpj_numeros = desformatar_cnpj(cnpj)
                 cnpj_formatado = formatar_cnpj(cnpj_numeros)
-                
+
                 # Buscar por CNPJ formatado ou por números
                 for ocd in ocds_data:
                     cnpj_ocd = ocd.get('cnpj')
@@ -487,7 +487,7 @@ class CCTAnalyzerIntegrado:
                             return ocd.get('nome', f"[ERRO] Nome não encontrado para CNPJ: {cnpj}")
 
             return f"[ERRO] OCD não cadastrado (CNPJ: {cnpj})"
-            
+
         except Exception as e:
             log_erro(f"Falha ao consultar ocds.json: {e}")
             return f"[ERRO] OCD não cadastrado (CNPJ: {cnpj})"
@@ -498,15 +498,15 @@ class CCTAnalyzerIntegrado:
         """
         equipamentos_encontrados = []
         equipamentos_file = self.utils_dir / "equipamentos.json"
-        
+
         try:
             if not equipamentos_file.exists():
                 log_erro(f"Arquivo {equipamentos_file} não encontrado")
                 return []
-                
+
             with open(equipamentos_file, 'r', encoding='utf-8') as f:
                 equipamentos_data = json.load(f)
-            
+
             content_normalizado = re.sub(
                 r"\s+", " ", normalizar(content).replace("\n", " ")
             ).strip()
@@ -551,9 +551,9 @@ class CCTAnalyzerIntegrado:
                 )
                 if ocorrencias_independentes and not ja_existe:
                     equipamentos_encontrados.append(equipamento)
-            
+
             return equipamentos_encontrados
-            
+
         except Exception as e:
             log_erro(f"Falha ao consultar equipamentos.json: {e}")
             return []
@@ -702,7 +702,7 @@ class CCTAnalyzerIntegrado:
                 "start_pattern": r'Certificamos\s+que\s+o\s+produto\s+está\s+em\s+conformidade\s+com\s+as\s+seguintes\s+referências:',
                 "end_pattern": r'Organismo\s+de\s+Certificação\s+Designado\s+pela\s+ANATEL\s+—\s+Agência\s+Nacional\s+de\s+Telecomunicações',
                 "processing_type": "custom",
-                "custom_patterns": ['ATO', 'RESOLUÇÃO'] 
+                "custom_patterns": ['ATO', 'RESOLUÇÃO']
             }
         }
 
@@ -718,14 +718,14 @@ class CCTAnalyzerIntegrado:
         """
         normas = []
         ocd_patterns = self._get_ocd_patterns()
-        
+
         # Normalizar CNPJ (remover formatação se houver)
         cnpj_normalizado = desformatar_cnpj(cnpj_ocd) if cnpj_ocd else ""
         cnpj_formatado = formatar_cnpj(cnpj_normalizado) if cnpj_normalizado else ""
-        
+
         # Buscar configuração por CNPJ formatado
         ocd_config = ocd_patterns.get(cnpj_formatado)
-        
+
         if ocd_config:
             normas = self._extract_normas_by_pattern(content)
         else:
@@ -734,11 +734,11 @@ class CCTAnalyzerIntegrado:
                 r'ATO\s*(?:Nº|N°|NO|nº|n°|no)?\s*\d+[\d\w\.\-/]*',
                 r'RESOLUÇÃO\s*(?:Nº|N°|NO|nº|n°|no)?\s*\d+[\d\w\.\-/]*'
             ]
-            
+
             for pattern in norma_patterns:
                 matches = re.findall(pattern, content, re.IGNORECASE)
                 normas.extend(matches)
-        
+
         return list(set(normas))  # Remove duplicatas
 
     def extract_data_from_cct(self, content: str, cnpj_ocd: str, nome_ocd: str | None) -> Dict:
@@ -746,12 +746,12 @@ class CCTAnalyzerIntegrado:
         Extrai todas as variáveis necessárias do CCT.
         """
         tipo_equipamento = self.extract_tipo_equipamento(content)
-        
+
         if cnpj_ocd:
             normas_verificadas = self._extract_normas_by_pattern(content)#, cnpj_ocd)
         else:
             normas_verificadas = []
-            
+
         data = {
             'cnpj_ocd': cnpj_ocd,
             'nome_ocd': nome_ocd or 'N/A',
@@ -760,7 +760,7 @@ class CCTAnalyzerIntegrado:
             'conteudo_extraido': len(content) > 0,
             'timestamp_extracao': datetime.now().isoformat()
         }
-        
+
         return data
 
     def validate_data(self, data: Dict) -> Tuple[bool, List[str]]:
@@ -770,34 +770,34 @@ class CCTAnalyzerIntegrado:
         try:
             tipo_equipamento = data.get('tipo_equipamento', [])
             normas_verificadas = data.get('normas_verificadas', [])
-            
+
             if not tipo_equipamento:
                 return False, ["Nenhum equipamento identificado"]
-            
+
             if not normas_verificadas:
                 return False, ["Nenhuma norma verificada encontrada"]
-            
+
             # Carregar requisitos
             requisitos_file = self.utils_dir / "requisitos.json"
-            
+
             if not requisitos_file.exists():
                 return True, []  # Se não há arquivo de requisitos, considera válido
-            
+
             with open(requisitos_file, 'r', encoding='utf-8') as f:
                 requisitos_data = json.load(f)
-            
+
             normas_nao_verificadas = []
-            
+
             for equipamento in tipo_equipamento:
                 equipamento_id = equipamento.get('id')
                 if not equipamento_id:
                     continue
-                
+
                 # Buscar normas necessárias para este equipamento
                 for req in requisitos_data:
                     if req.get('equipamento') == equipamento_id:
                         normas_necessarias = req.get('norma', [])
-                        
+
                         for norma_necessaria in normas_necessarias:
                             # Verificar se a norma está nas verificadas
                             norma_encontrada = False
@@ -805,13 +805,13 @@ class CCTAnalyzerIntegrado:
                                 if norma_necessaria.lower() in norma_verificada.lower():
                                     norma_encontrada = True
                                     break
-                            
+
                             if not norma_encontrada:
                                 if norma_necessaria not in normas_nao_verificadas:
                                     normas_nao_verificadas.append(norma_necessaria)
-            
+
             return len(normas_nao_verificadas) == 0, normas_nao_verificadas
-            
+
         except Exception as e:
             log_erro(f"Erro na validação de dados: {e}")
             return False, [f"Erro na validação: {str(e)}"]
@@ -822,32 +822,33 @@ class AnalisadorRequerimentos:
     Classe principal para análise de requerimentos ORCN.
     Gerencia a análise de documentos e geração de relatórios.
     """
-    
+
     def __init__(self):
         # Usar constante centralizada para diretório base
-        self.pasta_base = Path(TBN_FILES_FOLDER) / REQUERIMENTOS_DIR_INBOX
-        self.pasta_resultados = Path(TBN_FILES_FOLDER) / REQUERIMENTOS_DIR_REPORT
+        self.pasta_base: Path = Path(TBN_FILES_FOLDER) / REQUERIMENTOS_DIR_INBOX
+        self.pasta_resultados: Path = Path(TBN_FILES_FOLDER) / REQUERIMENTOS_DIR_REPORT
         self.pasta_resultados.mkdir(exist_ok=True)
-        
+
         # Carregar configurações
-        self.regras = carregar_json_com_fallback(JSON_FILES['regras'])
-        self.equipamentos = carregar_json_com_fallback(JSON_FILES['equipamentos'])
-        self.familias_equipamentos = carregar_json_com_fallback(JSON_FILES['familias_equipamentos'])
-        self.requisitos = carregar_json_com_fallback(JSON_FILES['requisitos'])
-        dados_normas = carregar_json_com_fallback(JSON_FILES['normas'])
+        self.regras: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['regras'])
+        self.equipamentos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['equipamentos'])
+        self.familias_equipamentos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['familias_equipamentos'])
+        self.requisitos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['requisitos'])
+        dados_normas: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['normas'])
         self.normas, self.ultima_verificacao_vigencia = extrair_normas_e_data_verificacao(dados_normas)
-        self.ocds = carregar_json_com_fallback(JSON_FILES['ocds'])
-        
+        # OCDs.json é sempre uma lista de dicts quando carregado com sucesso, ou {} em caso de erro
+        self.ocds: Union[List[Dict[str, Any]], Dict] = carregar_json_com_fallback(JSON_FILES['ocds'])
+
         # Resultados da análise
-        self.resultados_analise = []
-        
+        self.resultados_analise: List = []
+
         # Cache para CCTAnalyzer (instanciado sob demanda)
-        self._cct_analyzer = None
-        
+        self._cct_analyzer: Optional[Any] = None
+
         # Variáveis de timing
-        self.tempo_inicio_analise = None
-        self.tempo_fim_analise = None
-        self._requerimento_atual = None
+        self.tempo_inicio_analise: Optional[datetime] = None
+        self.tempo_fim_analise: Optional[datetime] = None
+        self._requerimento_atual: Optional[str] = None
         self._erros_leitura_pdf: Dict[str, Set[str]] = {}
 
     def _registrar_pdf_nao_lido(self, caminho_pdf: Path) -> None:
@@ -877,7 +878,7 @@ class AnalisadorRequerimentos:
 
         datas = _extrair_datas_documento(texto)
         return max(datas) if datas else None
-    
+
     def _obter_escopo_analise(self) -> str:
         """
         Pergunta ao usuário se a análise será de um requerimento específico ou todos.
@@ -891,7 +892,7 @@ class AnalisadorRequerimentos:
         log_info("3. Voltar ao menu principal")
 
         resposta = "CANCELAR"
-        
+
         try:
             opcao = input("\nDigite sua opção (1/2/3): ").strip()
             if opcao == "1":
@@ -910,41 +911,41 @@ class AnalisadorRequerimentos:
             log_info("❌ Erro inesperado. Retornando ao menu principal.")
             resposta = "CANCELAR"
         return resposta
-    
+
     def _selecionar_requerimento_especifico(self) -> str:
         """Permite ao usuário selecionar um requerimento específico."""
         requerimentos = self._listar_requerimentos()
-        
+
         if not requerimentos:
             log_info("❌ Nenhum requerimento encontrado na pasta de requerimentos.")
             resposta = "CANCELAR"
-        
+
         log_info(f"\n📁 Requerimentos disponíveis ({len(requerimentos)}):")
         for i, req in enumerate(requerimentos, 1):
             log_info(f"{i:2d}. {req}")
         log_info(f"{len(requerimentos)+1:2d}. Cancelar e voltar")
-        
+
         opcao = ""
         resposta = "CANCELAR"
         try:
             opcao = input(f"\nSelecione o requerimento (1-{len(requerimentos)+1}): ").strip()
-            
+
             # Verificar se é cancelamento
             if opcao.lower() in ['c', 'cancelar', 'voltar', '0']:
                 return resposta
-            
+
             indice = int(opcao) - 1
-            
+
             # Verificar se é a opção de cancelar (último número)
             if indice == len(requerimentos):
                 return resposta
-            
+
             # Verificar se é um requerimento válido
             if 0 <= indice < len(requerimentos):
                 resposta = requerimentos[indice]
             else:
                 log_info(f"❌ Número inválido. Digite um número entre 1 e {len(requerimentos)+1}, ou 'c' para cancelar.")
-                
+
         except ValueError:
             if opcao.lower() in ['c', 'cancelar', 'voltar']:
                 return resposta
@@ -958,12 +959,12 @@ class AnalisadorRequerimentos:
         """Lista todos os requerimentos disponíveis."""
         if not self.pasta_base.exists():
             return []
-        
+
         requerimentos = []
         for item in self.pasta_base.iterdir():
             if item.is_dir() and item.name.startswith("_"):
                 requerimentos.append(item.name[1:])
-        
+
         return sorted(requerimentos)
 
     def _analisar_documento(
@@ -978,7 +979,7 @@ class AnalisadorRequerimentos:
         """
         #info = re.findall(r'\[(.*?)\]', caminho_documento.name)
         #log_info(f"Analisando documento: {info[:2]}")
-        
+
         resultado = {
             "nome_arquivo": caminho_documento.name,
             "tipo": tipo_documento,
@@ -989,7 +990,7 @@ class AnalisadorRequerimentos:
             "nao_conformidades": [],
             "observacoes": []
         }
-        
+
         try:
             # Análise baseada no tipo de documento usando constantes unificadas
             if tipo_documento == TIPO_CCT:
@@ -1009,21 +1010,21 @@ class AnalisadorRequerimentos:
             elif tipo_documento == TIPO_CONTRATO_SOCIAL:
                 resultado = self._analisar_contrato_social(caminho_documento, resultado)
             elif tipo_documento == TIPO_OUTROS:
-                resultado = self._analisar_keywords(caminho_documento, resultado)    
+                resultado = self._analisar_keywords(caminho_documento, resultado)
             else:
                 resultado["observacoes"].append(f"Tipo de documento não reconhecido: {tipo_documento}")
-                
+
         except Exception as e:
             log_erro(f"Erro ao analisar {caminho_documento.name}: {str(e)}")
             resultado["status"] = STATUS_ERRO
             resultado["nao_conformidades"].append(f"Erro no processamento: {str(e)}")
-        
+
         return resultado
-    
+
     def _determinar_tipo_documento(self, nome_arquivo: str) -> Tuple[str, datetime]:
         """Determina o tipo e a data dos nomes SCH e Certifica."""
         data_padrao = datetime(1900, 1, 1)
-        
+
         # Extrair o primeiro termo entre colchetes
         match = re.search(r'\[([^\]]+)\]', nome_arquivo)
 
@@ -1051,12 +1052,12 @@ class AnalisadorRequerimentos:
 
             if tipo_extraido == normalizar("Fotos Externas do Produto"):
                 return TIPO_FOTOS_EXTERNAS, data_documento
-            
+
             # Primeira passada: verificar correspondências exatas com 'nome' ou 'nome_curto'
             for tipo_chave, tipo_info in TIPOS_DOCUMENTOS.items():
                 nome_completo = tipo_info.get('botao_pdf', '').lower()
                 nome_curto = tipo_info.get('nome_curto', '').lower().strip()
-                
+
                 # Certifica prefixa os nomes de CCT/RACT com a sigla e não usa o rótulo SCH.
                 if (
                     tipo_extraido == nome_completo
@@ -1067,10 +1068,10 @@ class AnalisadorRequerimentos:
                     )
                 ):
                     return tipo_chave, data_documento
-        
+
         # Fallback final para "outros" se não encontrar correspondência
         return TIPO_OUTROS, data_documento
-    
+
     def _analisar_cct(
         self,
         caminho: Path,
@@ -1081,16 +1082,16 @@ class AnalisadorRequerimentos:
         """Análise específica para Certificado de Conformidade Técnica."""
         try:
             #log_info(f"Iniciando análise detalhada de CCT: {caminho.name}")
-            
+
             # Instanciar CCTAnalyzer integrado
             utils_dir = Path(__file__).parent.parent / UTILS_DIR
             cct_analyzer = CCTAnalyzerIntegrado(
                 utils_dir, self._registrar_pdf_nao_lido
             )
-            
+
             # Extrair conteúdo do PDF
             conteudo = cct_analyzer.extract_pdf_content(caminho)
-            
+
             if not conteudo:
                 resultado["status"] = STATUS_ERRO
                 resultado["nao_conformidades"].append("Falha na extração do conteúdo do PDF")
@@ -1111,12 +1112,12 @@ class AnalisadorRequerimentos:
             modelos_nao_encontrados = [
                 modelo for modelo in modelos_json if modelo not in modelos_encontrados
             ]
-            
+
             # Extrair dados do CCT usando a lógica especializada
             cnpj_ocd = dados_ocd.get('CNPJ', '') if dados_ocd else ''
             nome_ocd = dados_ocd.get('Nome', 'N/A') if dados_ocd else 'N/A'
             dados_cct = cct_analyzer.extract_data_from_cct(conteudo, cnpj_ocd, nome_ocd)
-            
+
             if not dados_cct:
                 resultado["status"] = STATUS_ERRO
                 resultado["nao_conformidades"].append("Falha na extração de dados do CCT")
@@ -1125,7 +1126,7 @@ class AnalisadorRequerimentos:
                     "campos_cadastrais_nao_encontrados": campos_cadastrais_nao_encontrados
                 }
                 return resultado
-            
+
             # Validar dados extraídos
             validacao = cct_analyzer.validate_data(dados_cct)
             sucesso_validacao, normas_nao_verificadas = validacao
@@ -1159,7 +1160,7 @@ class AnalisadorRequerimentos:
                         }
                 else:
                     palavras_nao_encontradas.append(palavra)
-            
+
             # Processar resultados da análise
             #nome_ocd = dados_cct.get('nome_ocd', 'N/A')
             tipo_equipamento = dados_cct.get('tipo_equipamento', [])
@@ -1170,7 +1171,7 @@ class AnalisadorRequerimentos:
                 re.sub(r"\s+", "", normalizar(FRASE_NAO_VAREJO))
                 in re.sub(r"\s+", "", texto_normalizado)
             )
-            
+
             # Adicionar informações detalhadas ao resultado
             resultado["dados_extraidos"] = {
                 "nome_ocd": nome_ocd,
@@ -1192,39 +1193,39 @@ class AnalisadorRequerimentos:
                 "campos_certificado_nao_encontrados": campos_certificado_nao_encontrados,
                 "campos_cadastrais_nao_encontrados": campos_cadastrais_nao_encontrados
             }
-            
+
             # Validar citações de normativos no CCT
             exigencias_validacao_normativos_cct, detalhes_cct = validar_citacoes_normativos(conteudo)
             if exigencias_validacao_normativos_cct:
                 resultado["exigencias_validacao_normativos_cct"] = exigencias_validacao_normativos_cct
                 resultado["detalhes_validacao_normativos_cct"] = detalhes_cct
-            
+
             # Validar presença de módulos RF atrelados no CCT
             exigencia_modulos_rf_atrelados = validar_modulos_rf_atrelados(conteudo)
             if exigencia_modulos_rf_atrelados:
                 resultado["exigencia_modulos_rf_atrelados_cct"] = exigencia_modulos_rf_atrelados
-            
+
             # Observações detalhadas
             resultado["observacoes"].extend([
                 f"OCD identificado: {nome_ocd}",
                 f"Equipamentos encontrados: {len(tipo_equipamento)}",
                 f"Normas verificadas: {len(normas_verificadas)}"
             ])
-            
+
             # Verificações de conformidade
             conformidades = []
             nao_conformidades = []
-            
+
             # Verificar se OCD foi identificado
             if nome_ocd and nome_ocd != 'N/A' and not nome_ocd.startswith('[ERRO]'):
                 conformidades.append("OCD identificado corretamente")
             else:
                 nao_conformidades.append("OCD não identificado ou inválido")
-            
+
             # Verificar se equipamentos foram encontrados
             if tipo_equipamento and len(tipo_equipamento) > 0:
                 conformidades.append(f"{len(tipo_equipamento)} equipamento(s) identificado(s)")
-                
+
                 # Listar equipamentos para auditoria
                 for i, equip in enumerate(tipo_equipamento, 1):
                     nome_equip = equip.get('nome', 'Nome não disponível')
@@ -1232,15 +1233,15 @@ class AnalisadorRequerimentos:
                     resultado["observacoes"].append(f"Equipamento {i}: {nome_equip} (ID: {id_equip})")
             else:
                 nao_conformidades.append("Nenhum equipamento identificado")
-            
+
             # Verificar se normas foram encontradas
             if normas_verificadas and len(normas_verificadas) > 0:
                 conformidades.append(f"{len(normas_verificadas)} norma(s) verificada(s)")
-                
+
                 # Listar primeiras 5 normas para auditoria
                 for i, norma in enumerate(normas_verificadas[:5], 1):
                     resultado["observacoes"].append(f"Norma {i}: {norma}")
-                
+
                 if len(normas_verificadas) > 5:
                     resultado["observacoes"].append(f"... e mais {len(normas_verificadas) - 5} norma(s)")
             else:
@@ -1255,7 +1256,7 @@ class AnalisadorRequerimentos:
                     resultado["observacoes"].append(f"... e mais {len(palavras_encontradas) - 5} palavra(s)")
             else:
                 resultado["observacoes"].append("⚠️ Nenhuma palavra-chave específica foi identificada no CCT")
-            
+
             # Validação de requisitos (normas necessárias vs verificadas)
             if sucesso_validacao:
                 conformidades.append("Todas as normas necessárias foram verificadas")
@@ -1267,11 +1268,11 @@ class AnalisadorRequerimentos:
                     resultado["observacoes"].append(f"Normas em falta: {', '.join(normas_nao_verificadas)}")
                 else:
                     nao_conformidades.append("Falha na validação de normas (motivo não especificado)")
-            
+
             # Atualizar listas de conformidade
             resultado["conformidades"].extend(conformidades)
             resultado["nao_conformidades"].extend(nao_conformidades)
-            
+
             # Determinar status final
             if nao_conformidades:
                 if "OCD não identificado" in str(nao_conformidades) or \
@@ -1282,27 +1283,27 @@ class AnalisadorRequerimentos:
                     resultado["status"] = "NAO_CONFORME"
             else:
                 resultado["status"] = "CONFORME"
-            
+
             # Adicionar timestamp de processamento
             resultado["observacoes"].append(f"Análise CCT concluída em {datetime.now().strftime('%H:%M:%S')}")
-            
+
             #log_info(f"Análise CCT concluída - Status: {resultado['status']}")
-            
+
         except Exception as e:
             log_erro(f"Erro durante análise de CCT: {str(e)}")
             resultado["status"] = "ERRO"
             resultado["nao_conformidades"].append(f"Erro crítico na análise: {str(e)}")
             resultado["observacoes"].append("Falha na execução da análise especializada de CCT")
-        
+
         return resultado
-    
+
     def _extract_normas_from_ract(self, content: str) -> List[str]:
         """
         Extrai normas verificadas do conteúdo de um RACT usando a função centralizada.
-        
+
         Args:
             content: Conteúdo do RACT extraído do PDF
-            
+
         Returns:
             Lista de normas encontradas
         """
@@ -1312,53 +1313,53 @@ class AnalisadorRequerimentos:
         """Análise específica para Relatório de Avaliação da Conformidade Técnica."""
         try:
             #log_info(f"Iniciando análise de RACT: {caminho.name}")
-            
+
             # Inicializar campo normas_verificadas se não existir
             if "normas_verificadas" not in resultado:
                 resultado["normas_verificadas"] = []
-            
+
             # Verificações básicas do arquivo
             if not caminho.exists():
                 resultado["status"] = "ERRO"
                 resultado["nao_conformidades"].append("Arquivo RACT não encontrado")
                 return resultado
-            
+
             # Verificar tamanho do arquivo
             #tamanho_mb = caminho.stat().st_size / (1024 * 1024)
             #resultado["observacoes"].append(f"Tamanho do arquivo: {tamanho_mb:.2f} MB")
-            
+
             # Análise específica para RACT
             conformidades = []
             nao_conformidades = []
-            
+
             # Verificar nomenclatura do arquivo
             nome_arquivo = caminho.name.lower()
             if "ract" in nome_arquivo or "relatório" in nome_arquivo or "avaliação" in nome_arquivo:
                 conformidades.append("Nomenclatura do arquivo adequada")
             else:
                 nao_conformidades.append("Nomenclatura do arquivo pode não estar adequada")
-            
+
             # Verificar se é PDF
             if caminho.suffix.lower() == EXT_PDF:
                 conformidades.append("Formato PDF correto")
             else:
                 nao_conformidades.append("Arquivo não está em formato PDF")
-            
+
             # Tentar extrair conteúdo básico do PDF para validações adicionais
             try:
-                
+
                 with self._abrir_pdf(caminho) as doc:
                     total_paginas = len(doc)
                     resultado["observacoes"].append(f"Total de páginas: {total_paginas}")
-                    
+
                     if total_paginas > 0:
                         conformidades.append(f"Documento contém {total_paginas} página(s)")
-                        
+
                         # Extrair texto completo do manual para análise
                         texto_completo = ""
                         for pagina_num in range(total_paginas):  # Analisar todas as páginas
                             texto_completo += str(doc[pagina_num].get_text()).lower() + "\n"
-                        
+
                         if _pdf_requer_ocr(doc):
                             #log_info(f"PDF aparentemente vazio, tentando OCR: {pdf_path.name}")
                             texto_ocr = extract_pdf_content_from_ocr(caminho)
@@ -1367,14 +1368,14 @@ class AnalisadorRequerimentos:
 
                         # Usar palavras-chave definidas em const.py
                         palavras_chave_manual = list(PALAVRAS_CHAVE_MANUAL_NORMALIZADAS.keys())
-                        palavras_chave_manual = sorted(palavras_chave_manual)                           
-                        
+                        palavras_chave_manual = sorted(palavras_chave_manual)
+
                         # Contar ocorrências de cada palavra-chave
                         palavras_encontradas = {}
                         palavras_nao_encontradas = []
                         palavras_encontradas_com_normas = {}  # Nova estrutura para palavras com normas
                         palavras_evidencias = {}
-                        
+
                         for palavra in palavras_chave_manual:
                             ignorar_espacos = _ignora_espacos(palavra)
                             contador = contar_ocorrencias_palavra_chave(texto_completo, palavra, ignorar_espacos)
@@ -1394,14 +1395,14 @@ class AnalisadorRequerimentos:
                                     }
                             else:
                                 palavras_nao_encontradas.append(palavra)
-                        
+
                         # Extrair normas verificadas do conteúdo completo
                         normas_verificadas = self._extract_normas_from_ract(texto_completo)
                         resultado["normas_verificadas"] = normas_verificadas
-                        
+
                         # Validar citações de normativos no RACT
                         exigencias_validacao_normativos_ract, detalhes_ract = validar_citacoes_normativos(texto_completo)
-                        
+
                         # CORREÇÃO: Adicionar também ao dados_extraidos para consistência
                         resultado["dados_extraidos"] = {
                             "normas_verificadas": normas_verificadas,
@@ -1411,39 +1412,39 @@ class AnalisadorRequerimentos:
                             "palavras_encontradas_com_normas": palavras_encontradas_com_normas,
                             "palavras_evidencias": palavras_evidencias
                         }
-                        
+
                         # Adicionar exigências de validação de normativos se houver
                         if exigencias_validacao_normativos_ract:
                             resultado["exigencias_validacao_normativos_ract"] = exigencias_validacao_normativos_ract
                             resultado["detalhes_validacao_normativos_ract"] = detalhes_ract
-                        
+
                         if normas_verificadas:
                             conformidades.append(f"{len(normas_verificadas)} norma(s) verificada(s) encontrada(s)")
-                            #log_info(f"Normas encontradas no RACT: {normas_verificadas}")                        
-                            
+                            #log_info(f"Normas encontradas no RACT: {normas_verificadas}")
+
                     else:
                         nao_conformidades.append("Documento PDF vazio ou corrompido")
-                        
+
             except ImportError:
                 resultado["observacoes"].append("PyMuPDF não disponível - análise de conteúdo limitada")
             except Exception as e:
                 nao_conformidades.append(f"Erro na análise do conteúdo PDF: {str(e)}")
-            
+
             # Verificar data de modificação do arquivo (freshness)
             data_modificacao = datetime.fromtimestamp(caminho.stat().st_mtime)
             dias_desde_modificacao = (datetime.now() - data_modificacao).days
-            
+
             resultado["observacoes"].append(f"Última modificação: {data_modificacao.strftime('%d/%m/%Y %H:%M')}")
-            
+
             if dias_desde_modificacao <= 365:  # Arquivo modificado no último ano
                 conformidades.append("Arquivo relativamente recente")
             else:
                 resultado["observacoes"].append(f"Arquivo modificado há {dias_desde_modificacao} dias - verificar se está atualizado")
-            
+
             # Atualizar listas de conformidade
             resultado["conformidades"].extend(conformidades)
             resultado["nao_conformidades"].extend(nao_conformidades)
-            
+
             # Determinar status final
             if nao_conformidades:
                 if any("erro" in nc.lower() or "corrompido" in nc.lower() for nc in nao_conformidades):
@@ -1454,56 +1455,56 @@ class AnalisadorRequerimentos:
                     resultado["status"] = "NAO_CONFORME"
             else:
                 resultado["status"] = "CONFORME"
-            
+
             resultado["observacoes"].append(f"Análise RACT concluída - Status: {resultado['status']}")
             #log_info(f"Análise RACT concluída - Status: {resultado['status']}")
-            
+
         except Exception as e:
             log_erro(f"Erro durante análise de RACT: {str(e)}")
             resultado["status"] = "ERRO"
             resultado["nao_conformidades"].append(f"Erro crítico na análise: {str(e)}")
-        
+
         return resultado
-    
+
     def _analisar_keywords(self, caminho: Path, resultado: Dict) -> Dict:
         """Análise específica para Manual do Produto."""
         try:
             #log_info(f"Iniciando análise de Manual: {caminho.name}")
-            
+
             # Verificações básicas do arquivo
             if not caminho.exists():
                 resultado["status"] = "ERRO"
                 resultado["nao_conformidades"].append("Arquivo de Manual não encontrado")
                 return resultado
-            
+
             conformidades = []
             nao_conformidades = []
-          
+
             # Análise de conteúdo do PDF
-            try:                
+            try:
                 with self._abrir_pdf(caminho) as doc:
                     total_paginas = len(doc)
                     resultado["observacoes"].append(f"Total de páginas: {total_paginas}")
-                    
+
                     if total_paginas == 0:
                         nao_conformidades.append("Manual vazio ou corrompido")
                         return resultado
-                    
+
                     # Extrair texto completo do manual para análise
                     texto_completo = ""
                     for pagina_num in range(total_paginas):  # Analisar todas as páginas
                         texto_completo += str(doc[pagina_num].get_text()).lower() + "\n"
-                    
+
                     # Usar palavras-chave definidas em const.py
                     palavras_chave_manual = list(PALAVRAS_CHAVE_MANUAL_NORMALIZADAS.keys())
-                    palavras_chave_manual = sorted(palavras_chave_manual)                    
-                    
+                    palavras_chave_manual = sorted(palavras_chave_manual)
+
                     # Contar ocorrências de cada palavra-chave
                     palavras_encontradas = {}
                     palavras_nao_encontradas = []
                     palavras_encontradas_com_normas = {}  # Nova estrutura para palavras com normas
                     palavras_evidencias = {}
-                    
+
                     for palavra in palavras_chave_manual:
                         ignorar_espacos = _ignora_espacos(palavra)
                         contador = contar_ocorrencias_palavra_chave(texto_completo, palavra, ignorar_espacos)
@@ -1523,7 +1524,7 @@ class AnalisadorRequerimentos:
                                 }
                         else:
                             palavras_nao_encontradas.append(palavra)
-                    
+
                     # Armazenar resultados da análise de palavras-chave nos dados extraídos
                     resultado["dados_extraidos"] = {
                         "palavras_encontradas": palavras_encontradas,
@@ -1531,49 +1532,49 @@ class AnalisadorRequerimentos:
                         "palavras_encontradas_com_normas": palavras_encontradas_com_normas,
                         "palavras_evidencias": palavras_evidencias
                     }
-                        
+
             except ImportError:
                 resultado["observacoes"].append("PyMuPDF não disponível - análise de conteúdo limitada")
             except Exception as e:
                 nao_conformidades.append(f"Erro na análise do conteúdo: {str(e)}")
-            
+
             # Verificar data do arquivo
             data_modificacao = datetime.fromtimestamp(caminho.stat().st_mtime)
             resultado["observacoes"].append(f"Data de modificação: {data_modificacao.strftime('%d/%m/%Y %H:%M')}")
-            
+
             # Atualizar listas
             resultado["conformidades"].extend(conformidades)
             resultado["nao_conformidades"].extend(nao_conformidades)
-            
+
             # Determinar status final - apenas para erros técnicos
             if any("erro" in nc.lower() or "corrompido" in nc.lower() for nc in nao_conformidades):
                 resultado["status"] = "ERRO"
             else:
                 resultado["status"] = "PROCESSADO"  # Status neutro para manuais
-            
+
             resultado["observacoes"].append(f"Análise de Manual concluída - Status: {resultado['status']}")
             #log_info(f"Análise de Manual concluída  {resultado['status']}")
-            
+
         except Exception as e:
             log_erro(f"Erro durante análise de Manual: {str(e)}")
             resultado["status"] = "ERRO"
             resultado["nao_conformidades"].append(f"Erro crítico na análise: {str(e)}")
-        
+
         return resultado
-    
+
     def _analisar_relatorio_ensaio(self, caminho: Path, resultado: Dict) -> Dict:
         """
         Análise específica para Relatório de Ensaio.
-        
+
         Verifica:
         1. Presença do solicitante ou fabricante no PDF
         2. Presença do laboratório (nome e/ou CNPJ) no PDF
         3. Lista as normas encontradas no PDF
-        
+
         Args:
             caminho: Path para o arquivo PDF do relatório
             resultado: Dicionário com resultado parcial da análise
-            
+
         Returns:
             Dict atualizado com resultado da análise
         """
@@ -1583,54 +1584,54 @@ class AnalisadorRequerimentos:
             cct_analyzer = CCTAnalyzerIntegrado(
                 utils_dir, self._registrar_pdf_nao_lido
             )
-            
+
             # Extrai o conteúdo do PDF usando extract_pdf_content (com fallback OCR)
             texto_pdf = cct_analyzer.extract_pdf_content(caminho)
             if not texto_pdf:
                 resultado["status"] = STATUS_ERRO
                 resultado["observacoes"].append("❌ Erro ao extrair conteúdo do PDF")
                 return resultado
-            
+
             # Normaliza o texto para comparações
             texto_normalizado = normalizar(texto_pdf)
-            
+
             # Obtém dados do JSON do requerimento
             nome_requerimento = str(caminho.parent.name)
             pasta_requerimento = caminho.parent
             dados_req = self._processar_dados_requerimento_json(nome_requerimento, pasta_requerimento)
-            
+
             if not dados_req:
                 resultado["observacoes"].append("⚠️ Dados do requerimento não disponíveis para validação")
-            
+
             problemas = []
-            
+
             # ============================================
             # 1. VERIFICAR SOLICITANTE OU FABRICANTE
             # ============================================
             solicitante_encontrado = False
-            fabricante_encontrado = False            
+            fabricante_encontrado = False
             if dados_req:
                 dados_solicitante = dados_req.get("solicitante", {})
-                dados_fabricante = dados_req.get("fabricante", {})                
+                dados_fabricante = dados_req.get("fabricante", {})
                 # Verifica solicitante
                 if dados_solicitante and isinstance(dados_solicitante, dict):
                     nome_solicitante = dados_solicitante.get("Nome", "")
-                    cnpj_solicitante = dados_solicitante.get("CPF/CNPJ", "")                   
+                    cnpj_solicitante = dados_solicitante.get("CPF/CNPJ", "")
                     if nome_solicitante:
                         nome_normalizado = normalizar(nome_solicitante)
                         contador = texto_normalizado.count(nome_normalizado)
                         if contador > 0:
                             solicitante_encontrado = True
-                
+
                 # Se solicitante não foi encontrado, verifica fabricante
                 if not solicitante_encontrado and dados_fabricante and isinstance(dados_fabricante, dict):
-                    nome_fabricante = dados_fabricante.get("Nome", "")                    
+                    nome_fabricante = dados_fabricante.get("Nome", "")
                     if nome_fabricante:
                         nome_normalizado = normalizar(nome_fabricante)
                         contador = texto_normalizado.count(nome_normalizado)
                         if contador > 0:
                             fabricante_encontrado = True
-                
+
                 # Avaliação da verificação de solicitante/fabricante
                 if solicitante_encontrado:
                     resultado["observacoes"].append("✅ Solicitante identificado no relatório")
@@ -1639,51 +1640,51 @@ class AnalisadorRequerimentos:
                 else:
                     problemas.append("Solicitante/Fabricante não identificado no relatório")
                     resultado["observacoes"].append("❌ Nem solicitante nem fabricante foram identificados no relatório")
-            
+
             # ============================================
             # 2. VERIFICAR LABORATÓRIO
             # ============================================
             laboratorio_encontrado = False
-            
+
             if dados_req:
                 dados_lab = dados_req.get("lab", {})
-                
+
                 if dados_lab and isinstance(dados_lab, dict):
-                    nome_lab = dados_lab.get("Nome", "")                    
+                    nome_lab = dados_lab.get("Nome", "")
                     # Verifica nome do laboratório
                     if nome_lab:
                         nome_lab_normalizado = normalizar(nome_lab)
                         contador = texto_normalizado.count(nome_lab_normalizado)
                         if contador > 0:
                             laboratorio_encontrado = True
-                            resultado["observacoes"].append(f"✅ Laboratório identificado (nome): {nome_lab}")                                                    
-                    
+                            resultado["observacoes"].append(f"✅ Laboratório identificado (nome): {nome_lab}")
+
                     if not laboratorio_encontrado:
                         problemas.append(f"Laboratório não identificado: {nome_lab}")
                         resultado["observacoes"].append(f"❌ Laboratório não identificado no relatório")
                 else:
                     resultado["observacoes"].append("⚠️ Dados do laboratório não disponíveis no JSON")
-            
+
             # ============================================
             # 3. VERIFICAR MODELOS
             # ============================================
             modelo_encontrado = False
             modelos_identificados = []
             lista_modelos = []  # Inicializar sempre
-            
+
             if dados_req:
                 # Buscar modelos nos dados do requerimento - pode estar no nível raiz ou dentro de "requerimento"
                 modelos_req = dados_req.get("modelos", "")
                 if not modelos_req and "requerimento" in dados_req:
                     modelos_req = dados_req["requerimento"].get("modelos", "")
-                
+
                 if modelos_req and isinstance(modelos_req, str):
                     # Se modelos vem como string, separar por vírgulas ou outros delimitadores
                     lista_modelos = [m.strip() for m in re.split(r'[,;/\|]', modelos_req) if m.strip()]
                 elif modelos_req and isinstance(modelos_req, list):
                     # Se modelos já é uma lista
                     lista_modelos = [str(m).strip() for m in modelos_req if str(m).strip()]
-                
+
                 # Verificar cada modelo no texto do relatório
                 for modelo in lista_modelos:
                     if modelo:  # Verificar se não é string vazia
@@ -1692,7 +1693,7 @@ class AnalisadorRequerimentos:
                         if contador > 0:
                             modelo_encontrado = True
                             modelos_identificados.append(modelo)
-                
+
                 # Avaliar resultado da verificação de modelos
                 if modelo_encontrado:
                     resultado["observacoes"].append(f"✅ Modelo(s) identificado(s) no relatório: {', '.join(modelos_identificados)}")
@@ -1704,19 +1705,19 @@ class AnalisadorRequerimentos:
                         resultado["observacoes"].append("⚠️ Nenhum modelo especificado no requerimento para validação")
             else:
                 resultado["observacoes"].append("⚠️ Dados do requerimento não disponíveis para validação de modelos")
-            
+
             # ============================================
             # 3. LISTAR NORMAS VERIFICADAS (Atos e Resoluções ANATEL)
             # ============================================
             ''' normas_verificadas = self._extract_normas_from_ract(texto_pdf)
-            
+
             if normas_verificadas:
                 resultado["observacoes"].append(f"📋 Normas verificadas: {', '.join(sorted(set(normas_verificadas)))}")
                 resultado["normas_verificadas"] = sorted(set(normas_verificadas))
             else:
                 resultado["observacoes"].append("⚠️ Nenhuma norma ANATEL identificada no relatório")
                 resultado["normas_verificadas"] = []'''
-            
+
             # ============================================
             # ARMAZENAR DADOS EXTRAÍDOS PARA RELATÓRIO
             # ============================================
@@ -1731,7 +1732,7 @@ class AnalisadorRequerimentos:
                 "modelos_esperados": lista_modelos,
                 "modelos_identificados": modelos_identificados
             }
-            
+
             # ============================================
             # DEFINIR STATUS FINAL
             # ============================================
@@ -1741,21 +1742,21 @@ class AnalisadorRequerimentos:
             else:
                 resultado["status"] = STATUS_CONFORME
                 resultado["observacoes"].append("✅ Relatório de Ensaio validado com sucesso")
-            
+
             return resultado
-            
+
         except Exception as e:
             log_erro(f"Erro ao analisar relatório de ensaio {caminho.name}: {str(e)}")
             resultado["status"] = STATUS_ERRO
             resultado["observacoes"].append(f"❌ Erro durante análise: {str(e)[:100]}")
             return resultado
-    
+
     def _analisar_art(self, caminho: Path, resultado: Dict) -> Dict:
         """Análise específica para ART."""
         resultado["observacoes"].append("Análise de ART: Verificando responsáveis técnicos")
         resultado["status"] = "CONFORME"  # Temporário
         return resultado
-    
+
     def _analisar_fotos(self, caminho: Path, resultado: Dict) -> Dict:
         """Análise específica para Fotos do Produto."""
         resultado["observacoes"].append("Análise de Fotos: Verificando conformidade visual")
@@ -1778,7 +1779,7 @@ class AnalisadorRequerimentos:
         }
         resultado["status"] = "CONFORME"  # Temporário
         return resultado
-    
+
     def _analisar_contrato_social(self, caminho: Path, resultado: Dict) -> Dict:
         """Análise específica para Contrato Social."""
         resultado["observacoes"].append("Análise de Contrato Social: Validando dados da empresa")
@@ -2103,11 +2104,11 @@ class AnalisadorRequerimentos:
         """
         Busca e processa o arquivo JSON do requerimento para extrair informações
         e atualizar o arquivo ocds.json se necessário.
-        
+
         Args:
             nome_requerimento: Nome do requerimento (ex: "2025.12345")
             pasta_requerimento: Path para a pasta do requerimento
-            
+
         Returns:
             Dict com dados do requerimento ou None se não encontrado
         """
@@ -2115,20 +2116,20 @@ class AnalisadorRequerimentos:
             arquivo_json_req = pasta_requerimento / f"{nome_requerimento[1:]}.json"
         else:
             arquivo_json_req = pasta_requerimento / f"{nome_requerimento}.json"
-        
+
         if not arquivo_json_req.exists():
             log_info(f"Arquivo JSON do requerimento não encontrado: {arquivo_json_req.name}")
             return None
-            
+
         try:
             # Carregar dados do arquivo JSON do requerimento
             dados_req = carregar_json(arquivo_json_req)
             if not dados_req or not isinstance(dados_req, dict):
                 log_erro(f"Arquivo JSON inválido ou vazio: {arquivo_json_req.name}")
                 return None
-                
+
             #log_info(f"Dados do requerimento carregados de: {arquivo_json_req.name}")
-            
+
             # Validação crítica dos dados essenciais do JSON
             from core.utils import validar_dados_criticos
             requerimento_json = dados_req.get("requerimento")
@@ -2136,7 +2137,7 @@ class AnalisadorRequerimentos:
             dados_lab = dados_req.get("lab")
             dados_fabricante = dados_req.get("fabricante")
             dados_solicitante = dados_req.get("solicitante")
-            
+
             # Validar apenas os dados que estão presentes no JSON
             validar_dados_criticos(
                 requerimento_json=requerimento_json,
@@ -2147,10 +2148,10 @@ class AnalisadorRequerimentos:
                 nome_requerimento=nome_requerimento,
                 contexto="análise de documentos"
             )
-            
-      
+
+
             return dados_req
-            
+
         except Exception as e:
             log_erro(f"Erro ao processar arquivo JSON do requerimento {arquivo_json_req.name}: {str(e)}")
             return None
@@ -2183,7 +2184,7 @@ class AnalisadorRequerimentos:
     def _atualizar_ocds_json(self, dados_ocd: Dict) -> None:
         """
         Atualiza o arquivo utils/ocds.json com informações do OCD se a data for mais recente.
-        
+
         Args:
             dados_ocd: Dicionário com dados do OCD do requerimento
         """
@@ -2191,24 +2192,24 @@ class AnalisadorRequerimentos:
             cnpj_ocd = dados_ocd.get("CNPJ")
             nome_ocd = dados_ocd.get("Nome")
             data_certificado = dados_ocd.get("Data do Certificado")
-            
+
             if not cnpj_ocd or not nome_ocd:
                 log_info("CNPJ ou Nome do OCD não informados, ignorando atualização")
                 return
-                
+
             # Carregar arquivo ocds.json atual
             ocds_file = Path(__file__).parent.parent / UTILS_DIR / "ocds.json"
             dados_ocds = carregar_json(ocds_file)
-            
+
             if not dados_ocds or not isinstance(dados_ocds, list):
                 log_erro("Falha ao carregar arquivo ocds.json ou formato inválido")
                 return
-                
+
             # Procurar registro existente por CNPJ
             registro_encontrado = False
             data_req_datetime = None
             dados_modificados = False  # Controle para indicar se houve modificação
-            
+
             # Converter data do certificado para comparação
             if data_certificado:
                 try:
@@ -2216,17 +2217,17 @@ class AnalisadorRequerimentos:
                 except ValueError:
                     log_erro(f"Formato de data inválido no OCD: {data_certificado}")
                     return
-            
+
             for i, ocd in enumerate(dados_ocds):
                 if ocd.get("cnpj") == cnpj_ocd:
                     registro_encontrado = True
-                    
+
                     # Verificar se a data do requerimento é mais recente
                     data_atual_str = ocd.get("data_atualizacao")
                     if data_atual_str and data_req_datetime:
                         try:
                             data_atual_datetime = datetime.strptime(data_atual_str, "%d/%m/%Y")
-                            
+
                             if data_req_datetime > data_atual_datetime:
                                 # Atualizar registro existente
                                 dados_ocds[i]["nome"] = nome_ocd
@@ -2235,11 +2236,11 @@ class AnalisadorRequerimentos:
                                 #log_info(f"OCD atualizado: {nome_ocd} (CNPJ: {cnpj_ocd}) - Nova data: {data_certificado}")
                             #else:
                             #    log_info(f"OCD não atualizado: data atual ({data_atual_str}) é mais recente que a do requerimento ({data_certificado})")
-                                
+
                         except ValueError:
                             log_erro(f"Erro ao converter data de atualização: {data_atual_str}")
                     break
-            
+
             # Se não encontrou o registro, adicionar novo
             if not registro_encontrado and data_certificado:
                 novo_registro = {
@@ -2252,7 +2253,7 @@ class AnalisadorRequerimentos:
                 dados_ocds.append(novo_registro)
                 #dados_modificados = True
                 log_info(f"Novo OCD adicionado: {nome_ocd} (CNPJ: {cnpj_ocd})")
-            
+
             # Salvar arquivo somente se houve modificação
             #if dados_modificados:
                 # inutil = salvar_json(dados_ocds, ocds_file)
@@ -2262,7 +2263,7 @@ class AnalisadorRequerimentos:
                     #log_erro("Falha ao salvar arquivo ocds.json atualizado")
             #else:
             #    log_info("Nenhuma modificação necessária no arquivo ocds.json")
-                
+
         except Exception as e:
             log_erro(f"Erro ao atualizar ocds.json: {str(e)}")
 
@@ -2276,7 +2277,7 @@ class AnalisadorRequerimentos:
         if not pasta_requerimento.exists():
             log_erro(f"Pasta do requerimento não encontrada: {pasta_requerimento}")
             return {}
-        
+
         # Processar arquivo JSON do requerimento e atualizar OCDS se necessário
         dados_req_json = self._processar_dados_requerimento_json(nome_requerimento, pasta_requerimento)
         self._completar_ocd_certifica(dados_req_json)
@@ -2299,7 +2300,7 @@ class AnalisadorRequerimentos:
             "observacoes_gerais": [],
             "dados_requerimento": dados_req_json  # Adicionar dados do JSON se disponível
         }
-        
+
         # Buscar todos os arquivos PDF na pasta
         arquivos_pdf = list(pasta_requerimento.glob(GLOB_PDF))
         tipo_reaproveitamento = normalizar(CERTIFICA_TIPO_ANEXO_REAPROVEITAMENTO)
@@ -2312,7 +2313,7 @@ class AnalisadorRequerimentos:
             tipo_reaproveitamento in normalizar(arquivo.name)
             for arquivo in arquivos_pdf
         )
-        
+
         log_info(f"Encontrados {len(arquivos_pdf)} arquivos PDF passíveis de análise")
 
         # Selecionar os documentos mais recentes para CCT, RACT e Fotos Externas.
@@ -2375,48 +2376,48 @@ class AnalisadorRequerimentos:
             status = resultado_doc["status"]
             if status in resultado_requerimento["resumo_status"]:
                 resultado_requerimento["resumo_status"][status] += 1
-        
+
         # Calcular tempo de análise do requerimento
         tempo_fim_req = datetime.now()
         tempo_analise_req = tempo_fim_req - tempo_inicio_req
         resultado_requerimento["tempo_fim_analise"] = tempo_fim_req.isoformat()
         resultado_requerimento["tempo_total_analise_segundos"] = tempo_analise_req.total_seconds()
         resultado_requerimento["tempo_total_analise_formatado"] = str(tempo_analise_req)#.split('.')[0]  # Remove microsegundos
-        
+
         log_info(f"Análise do requerimento {nome_requerimento} concluída em {resultado_requerimento['tempo_total_analise_formatado']}")
         return resultado_requerimento
-    
+
     def _obter_nome_completo_ocd(self, nome_ocd_extraido: str) -> str:
         """Obtém o nome completo do OCD consultando ocds.json."""
         if not nome_ocd_extraido or nome_ocd_extraido == 'N/A' or nome_ocd_extraido.startswith('[ERRO]'):
             return "OCD não identificado"
-        
+
         try:
             ocds_file = Path(__file__).parent.parent / UTILS_DIR / "ocds.json"
-            
+
             if not ocds_file.exists():
                 return nome_ocd_extraido
-            
+
             with open(ocds_file, 'r', encoding='utf-8') as f:
                 ocds_data = json.load(f)
-            
+
             # Normalizar o nome extraído para comparação
             nome_normalizado = nome_ocd_extraido.lower().strip()
-            
+
             # Buscar por correspondência parcial no nome
             for ocd in ocds_data:
                 nome_completo = ocd.get('nome', '')
                 if nome_completo:
                     nome_completo_normalizado = nome_completo.lower().strip()
-                    
+
                     # Verificar correspondências específicas primeiro
                     if nome_normalizado == nome_completo_normalizado:
                         return nome_completo
-                    
+
                     # Verificar se o nome extraído está contido no nome completo
                     if nome_normalizado in nome_completo_normalizado:
                         return nome_completo
-            
+
             # Segunda passada: buscar palavras-chave importantes (>= 4 caracteres)
             # apenas se não encontrou correspondência direta
             palavras_extraidas = [p for p in nome_normalizado.split() if len(p) >= 4]
@@ -2428,10 +2429,10 @@ class AnalisadorRequerimentos:
                         # Verificar se TODAS as palavras importantes estão presentes
                         if all(palavra in nome_completo_normalizado for palavra in palavras_extraidas):
                             return nome_completo
-            
+
             # Se não encontrou correspondência, retorna o nome extraído
             return nome_ocd_extraido
-            
+
         except Exception as e:
             log_erro(f"Erro ao consultar ocds.json: {str(e)}")
             return nome_ocd_extraido
@@ -2439,42 +2440,42 @@ class AnalisadorRequerimentos:
     def _coletar_todas_palavras_chave_globais(self) -> Tuple[Set[str], Set[str]]:
         """
         Coleta todas as palavras-chave encontradas e não encontradas em todos os requerimentos.
-        
+
         Returns:
             Tuple[Set[palavras_encontradas], Set[palavras_nao_encontradas]]
         """
         todas_palavras_encontradas = set()
         todas_palavras_nao_encontradas = set()
-        
+
         try:
             for req in self.resultados_analise:
                 documentos = req.get("documentos_analisados", [])
                 for doc in documentos:
                     dados_extraidos = doc.get("dados_extraidos", {})
-                    
+
                     # Coletar palavras encontradas
                     palavras_encontradas = dados_extraidos.get("palavras_encontradas", {})
                     todas_palavras_encontradas.update(palavras_encontradas.keys())
-                    
+
                     # Coletar palavras não encontradas
                     palavras_nao_encontradas = dados_extraidos.get("palavras_nao_encontradas", [])
                     todas_palavras_nao_encontradas.update(palavras_nao_encontradas)
-                    
+
         except Exception as e:
             log_erro(f"Erro ao coletar palavras-chave globais: {str(e)}")
-        
+
         return todas_palavras_encontradas, todas_palavras_nao_encontradas
 
     def _coletar_equipamentos_unicos(self) -> Dict[str, Dict]:
         """Coleta todos os equipamentos únicos encontrados na análise."""
         equipamentos_unicos = {}
-        
+
         for req in self.resultados_analise:
             documentos = req.get("documentos_analisados", [])
             for doc in documentos:
                 dados_extraidos = doc.get("dados_extraidos", {})
                 equipamentos = dados_extraidos.get("equipamentos", [])
-                
+
                 # equipamentos é uma lista de nomes (strings)
                 for nome_equipamento in equipamentos:
                     if isinstance(nome_equipamento, str) and nome_equipamento.strip():
@@ -2485,7 +2486,7 @@ class AnalisadorRequerimentos:
                                 'nome': nome_equipamento,
                                 'id': eq_id
                             }
-        
+
         return equipamentos_unicos
 
     def _preparar_equipamentos_lista_relatorio(
@@ -2552,19 +2553,19 @@ class AnalisadorRequerimentos:
         """Busca o ID de um equipamento pelo seu nome no arquivo equipamentos.json."""
         try:
             nome_normalizado = nome_equipamento.lower().strip()
-            
+
             for equipamento in self.equipamentos:
                 nome_json = equipamento.get('nome', '').lower().strip()
                 if nome_normalizado == nome_json:
                     return equipamento.get('id')
-                    
+
             # Se não encontrou correspondência exata, buscar por similaridade
             for equipamento in self.equipamentos:
                 nome_json = equipamento.get('nome', '').lower().strip()
                 # Verificar se o nome extraído está contido no nome do JSON ou vice-versa
                 if (nome_normalizado in nome_json) or (nome_json in nome_normalizado):
                     return equipamento.get('id')
-                    
+
             # Se ainda não encontrou, tentar buscar por palavras-chave significativas
             palavras_extraidas = [p for p in nome_normalizado.split() if len(p) >= 4]
             if palavras_extraidas:
@@ -2572,10 +2573,10 @@ class AnalisadorRequerimentos:
                     nome_json = equipamento.get('nome', '').lower().strip()
                     if any(palavra in nome_json for palavra in palavras_extraidas):
                         return equipamento.get('id')
-            
+
             log_erro(f"ID não encontrado para equipamento: {nome_equipamento}")
             return None
-            
+
         except Exception as e:
             log_erro(f"Erro ao buscar ID do equipamento '{nome_equipamento}': {str(e)}")
             return None
@@ -2583,7 +2584,7 @@ class AnalisadorRequerimentos:
     def _obter_requisitos_para_equipamento(self, equipamento_id: str) -> List[Dict]:
         """Obtém os requisitos legais aplicáveis para um equipamento específico."""
         requisitos = []
-        
+
         try:
             # Buscar normas requeridas para o equipamento
             normas_requeridas = []
@@ -2591,7 +2592,7 @@ class AnalisadorRequerimentos:
                 if req.get('equipamento') == equipamento_id:
                     normas_requeridas = req.get('norma', [])
                     break
-            
+
             # Para cada norma requerida, buscar os detalhes no arquivo normas.json
             for norma_id in normas_requeridas:
                 for norma in self.normas:
@@ -2603,25 +2604,25 @@ class AnalisadorRequerimentos:
                             'url': norma.get('url', '')
                         })
                         break
-        
+
         except Exception as e:
             log_erro(f"Erro ao obter requisitos para equipamento {equipamento_id}: {str(e)}")
-        
+
         return requisitos
 
     def _coletar_normas_aplicaveis_requerimento(self, req_dados: Dict, tipo_documento: Optional[str] = None) -> Dict[str, List[str]]:
         """
         Coleta normas aplicáveis a um requerimento, mapeando origens (palavras-chave e equipamentos).
         Quando tipo_documento é informado, consolida apenas documentos daquele tipo.
-        
+
         Returns:
             Dict[norma_id, List[motivadores]]
         """
         normas_aplicaveis = {}
-        
+
         try:
             documentos = req_dados.get("documentos_analisados", [])
-            
+
             # 1. Consolidar palavras-chave de todos os documentos (sem duplicatas)
             palavras_consolidadas = {}
             for doc in documentos:
@@ -2637,7 +2638,7 @@ class AnalisadorRequerimentos:
                     doc.get("tipo") == TIPO_CCT
                     and dados_extraidos.get("ipv6_exige_declaracao") is False
                 )
-                
+
                 for palavra, info in palavras_com_normas.items():
                     if ipv6_nao_aplicavel_no_cct and palavra.casefold() == "ipv6":
                         continue
@@ -2645,10 +2646,10 @@ class AnalisadorRequerimentos:
                     contador = info.get("contador", 0)
                     normas = info.get("normas", [])
                     efeito = str(info.get("efeito", "aplica")).lower()
-                    
+
                     if palavra not in palavras_consolidadas:
                         palavras_consolidadas[palavra] = {"contador": 0, "normas": set(), "efeito": "aplica"}
-                    
+
                     # Somar contadores de todos os documentos
                     palavras_consolidadas[palavra]["contador"] += contador
                     # Adicionar normas (set evita duplicatas)
@@ -2656,14 +2657,14 @@ class AnalisadorRequerimentos:
                     # Se qualquer ocorrência marcar desobrigação, a palavra consolida como desobriga.
                     if efeito == "desobriga":
                         palavras_consolidadas[palavra]["efeito"] = "desobriga"
-            
+
             # Gerar motivadores para palavras-chave consolidadas
             normas_desobrigadas = {}
             for palavra, info in palavras_consolidadas.items():
                 contador_total = info["contador"]
                 normas = info["normas"]
                 efeito = info.get("efeito", "aplica")
-                
+
                 for norma_id in normas:
                     motivador = f"{palavra} (x{contador_total})"
                     if efeito == "desobriga":
@@ -2675,7 +2676,7 @@ class AnalisadorRequerimentos:
                             normas_aplicaveis[norma_id] = []
                         # Exibir multiplicidade em todos os casos para manter rastreabilidade por tipo (x1, x2, ...).
                         normas_aplicaveis[norma_id].append(motivador)
-            
+
             # 2. Coletar normas de tipos de equipamentos (sem duplicatas)
             # Regras de equipamento devem permanecer no escopo do requerimento,
             # independentemente do tipo (RACT/CCT), para manter consistência entre tabelas.
@@ -2687,7 +2688,7 @@ class AnalisadorRequerimentos:
                     eq_id = self._buscar_id_equipamento_por_nome(eq_nome)
                     if eq_id:
                         equipamentos_encontrados.add((eq_id, eq_nome))
-            
+
             # Para cada equipamento, buscar suas normas
             for eq_id, eq_nome in equipamentos_encontrados:
                 requisitos_eq = self._obter_requisitos_para_equipamento(eq_id)
@@ -2704,10 +2705,10 @@ class AnalisadorRequerimentos:
             for norma_id in normas_desobrigadas.keys():
                 if norma_id in normas_aplicaveis:
                     normas_aplicaveis.pop(norma_id, None)
-            
+
         except Exception as e:
             log_erro(f"Erro ao coletar normas aplicáveis: {str(e)}")
-        
+
         return normas_aplicaveis
 
     def _coletar_normas_obrigatorias_nao_citadas_ract(
@@ -2746,38 +2747,38 @@ class AnalisadorRequerimentos:
         """
         Coleta todas as normas que foram verificadas nos documentos do requerimento.
         Automaticamente inclui no arquivo normas.json as normas que não estiverem cadastradas.
-        
+
         Returns:
             Set[norma_id] das normas que foram efetivamente verificadas
         """
         normas_verificadas = set()
         novas_normas = {}
         numero_requerimento = req_dados.get("numero_requerimento", "N/A")
-        
+
         try:
             documentos = req_dados.get("documentos_analisados", [])
-            
+
             # Criar set com IDs das normas já existentes para verificação rápida
             normas_existentes_ids = {norma['id'] for norma in self.normas}
-            
+
             for doc in documentos:
                 dados_extraidos = doc.get("dados_extraidos", {})
                 normas_doc = dados_extraidos.get("normas_verificadas", [])
-                
+
                 # Adicionar todas as normas verificadas deste documento
                 for norma_original in normas_doc:
                     if isinstance(norma_original, str) and norma_original.strip():
                         # Normalizar o ID da norma
                         norma_id = self._normalizar_id_norma(norma_original.strip())
-                        
+
                         if norma_id:
                             normas_verificadas.add(norma_id)
-                            
+
                             # Verificar se a norma não existe no arquivo normas.json
                             if norma_id not in normas_existentes_ids and norma_id not in novas_normas:
                                 novas_normas[norma_id] = self._criar_entrada_norma(norma_id, numero_requerimento)
                                 log_info(f"Nova norma identificada: {norma_id} (do requerimento {numero_requerimento})")
-            
+
             # Atualizar arquivo normas.json se há normas novas
             if novas_normas:
                 log_info(f"Atualizando normas.json com {len(novas_normas)} nova(s) norma(s) do requerimento {numero_requerimento}")
@@ -2786,10 +2787,10 @@ class AnalisadorRequerimentos:
                     normas_existentes_ids.update(novas_normas.keys())
                 else:
                     log_erro(f"Falha ao atualizar normas.json com normas do requerimento {numero_requerimento}")
-                    
+
         except Exception as e:
             log_erro(f"Erro ao coletar normas verificadas: {str(e)}")
-        
+
         return normas_verificadas
 
     def _coletar_normas_verificadas_por_tipo(self, req_dados: Dict, tipo_documento: str) -> Set[str]:
@@ -2828,10 +2829,10 @@ class AnalisadorRequerimentos:
     ) -> Dict[str, Tuple[str, Set[str]]]:
         """
         Retorna dict de normas revogadas com informações de onde foram encontradas.
-        
+
         A exigência é criada APENAS se a norma revogada estiver no CCT.
         Se estiver em ambos (RACT e CCT), a exigência deve mencionar ambos.
-        
+
         Returns:
             Dict[norma_id -> (nome_norma, tipos_documentos)]
             Exemplo: {'ato950': ('Ato nº 950...', {'cct', 'ract'})}
@@ -2859,22 +2860,22 @@ class AnalisadorRequerimentos:
     def _coletar_palavras_chave_consolidadas(self, req_dados: Dict) -> Tuple[Dict[str, int], List[str]]:
         """
         Coleta e consolida todas as palavras-chave encontradas e não encontradas nos documentos do requerimento.
-        
+
         Returns:
             Tuple[Dict[palavra, total_ocorrencias], List[palavras_nao_encontradas]]
         """
         palavras_consolidadas = {}
         palavras_nao_encontradas_set = set()
-        
+
         try:
             documentos = req_dados.get("documentos_analisados", [])
-            
+
             for doc in documentos:
                 dados_extraidos = doc.get("dados_extraidos", {})
                 palavras_encontradas = dados_extraidos.get("palavras_encontradas", {})
                 palavras_com_normas = dados_extraidos.get("palavras_encontradas_com_normas", {})
                 palavras_nao_encontradas = dados_extraidos.get("palavras_nao_encontradas", [])
-                
+
                 # Somar ocorrências de cada palavra encontrada
                 for palavra, contador in palavras_encontradas.items():
                     if palavra in palavras_consolidadas:
@@ -2892,14 +2893,14 @@ class AnalisadorRequerimentos:
                             palavras_consolidadas[palavra] += contador
                         else:
                             palavras_consolidadas[palavra] = contador
-                
+
                 # Coletar palavras não encontradas (usar set para evitar duplicatas)
                 for palavra in palavras_nao_encontradas:
                     palavras_nao_encontradas_set.add(palavra)
-                        
+
         except Exception as e:
             log_erro(f"Erro ao consolidar palavras-chave: {str(e)}")
-        
+
         return palavras_consolidadas, sorted(list(palavras_nao_encontradas_set))
 
     def _indica_alteracao_homologacao(
@@ -2922,49 +2923,49 @@ class AnalisadorRequerimentos:
     def _normalizar_id_norma(self, norma_original: str) -> Optional[str]:
         """
         Converte uma norma encontrada para o formato de ID usado no normas.json
-        
+
         Exemplos:
-        - "Ato 1234" -> "ato1234"  
+        - "Ato 1234" -> "ato1234"
         - "Resolução 715" -> "resolucao715"
         - "ABNT NBR 7866" -> "abnt_nbr_7866"
         - "IEC 61300" -> "iec61300"
         """
-        
+
         norma_clean = norma_original.strip()
-        
+
         # Padrões para normalização
         patterns = [
             # Atos da ANATEL
             (r'(?:ato|act)\s*n?°?\s*(\d+)', r'ato\1'),
-            
+
             # Resoluções da ANATEL
             (r'(?:resolução|resolution)\s*n?°?\s*(\d+)', r'resolucao\1'),
-            
+
             # ABNT NBR
             (r'abnt\s+nbr\s+(\d+)(?:\:?\d{4})?', r'abnt_nbr_\1'),
-            
+
             # IEC
             (r'iec\s+(\d+)(?:-\d+)?(?:\:?\d{4})?', r'iec\1'),
-            
+
             # CISPR
             (r'cispr\s+(\d+)(?:\:?\d{4})?', r'cispr\1'),
-            
+
             # ITU-T G.xxx
             (r'itu-?t\s+g\.?(\d+)', r'itu_g\1'),
-            
+
             # ITU-R M.xxx
             (r'itu-?r\s+m\.?(\d+)(?:-\d+)?', r'itu_r_m\1'),
-            
+
             # ETSI TS
             (r'etsi\s+ts\s+(\d+)\s+(\d+)-(\d+)', r'etsi_ts_\1_\2'),
-            
+
             # IETF RFC
             (r'(?:ietf\s+)?rfc\s*(\d+)', r'ietf_rfc\1'),
-            
+
             # IEEE
             (r'ieee\s+std\s+([\d\.]+)', r'ieee_std_\1'),
         ]
-        
+
         # Aplicar padrões de normalização
         for pattern, replacement in patterns:
             match = re.search(pattern, norma_clean, re.IGNORECASE)
@@ -2975,15 +2976,15 @@ class AnalisadorRequerimentos:
                 resultado = re.sub(r'_+', '_', resultado)
                 resultado = resultado.strip('_')
                 return resultado
-        
+
         # Se não encontrou padrão conhecido, criar ID genérico
         id_generico = re.sub(r'[^\w\s]', '', norma_clean)  # Remove caracteres especiais
         id_generico = re.sub(r'\s+', '_', id_generico)      # Substitui espaços por underscore
         id_generico = id_generico.lower().strip('_')
-        
+
         if id_generico and len(id_generico) > 2:
             return id_generico
-        
+
         return None
 
     def _criar_entrada_norma(self, norma_id: str, numero_requerimento: str) -> Dict:
@@ -3001,24 +3002,24 @@ class AnalisadorRequerimentos:
         """Atualiza o arquivo normas.json com as novas normas"""
         from datetime import datetime
         import shutil
-        
+
         if not novas_normas:
             return True
-            
+
         try:
             # Converter normas existentes para dicionário usando ID como chave
             normas_existentes = {norma['id']: norma for norma in self.normas}
-            
+
             # Combinar normas existentes com novas
             todas_normas = {**normas_existentes, **novas_normas}
-            
+
             # Converter de volta para lista ordenada por ID
             normas_lista = list(todas_normas.values())
             normas_lista.sort(key=lambda x: x['id'])
-            
+
             # Fazer backup do arquivo original
-            normas_path = JSON_FILES['normas']        
-            
+            normas_path = JSON_FILES['normas']
+
             # Salvar arquivo atualizado
             with open(normas_path, 'w', encoding='utf-8') as f:
                 json.dump(
@@ -3027,14 +3028,14 @@ class AnalisadorRequerimentos:
                     indent=2,
                     ensure_ascii=False,
                 )
-            
+
             # Atualizar cache interno
             self.normas = normas_lista
-            
+
             #log_info(f"Arquivo normas.json atualizado com {len(novas_normas)} nova(s) norma(s)")
             #log_info(f"Total de normas no arquivo: {len(normas_lista)}")
             return True
-            
+
         except Exception as e:
             log_erro(f"Erro ao atualizar arquivo normas.json: {str(e)}")
             return False
@@ -3052,7 +3053,7 @@ class AnalisadorRequerimentos:
                     }
         except Exception as e:
             log_erro(f"Erro ao buscar detalhes da norma {norma_id}: {str(e)}")
-        
+
         # Retornar informações mínimas se não encontrar
         return {
             'nome': norma_id,
@@ -3065,38 +3066,38 @@ class AnalisadorRequerimentos:
         """Gera a seção de requisitos legais com subseções por tipo de equipamento."""
         if not equipamentos_unicos:
             return "Nenhum equipamento identificado na análise."
-        
+
         secao_latex = ""
-        
+
         # Ordenar equipamentos por nome para apresentação consistente
-        equipamentos_ordenados = sorted(equipamentos_unicos.items(), 
+        equipamentos_ordenados = sorted(equipamentos_unicos.items(),
                                       key=lambda x: x[1]['nome'])
-        
+
         for eq_id, eq_info in equipamentos_ordenados:
             nome_equipamento = escapar_latex(eq_info['nome'])
             requisitos = self._obter_requisitos_para_equipamento(eq_id)
-            
+
             secao_latex += f"\\subsubsection{{{nome_equipamento}}}\n\n"
-            
+
             if requisitos:
                 secao_latex += "\\begin{itemize}\n"
-                
+
                 for req in requisitos:
                     nome_norma = escapar_latex(req['nome'])
                     descricao = escapar_latex(req['descricao'])
                     url = req['url']
-                    
+
                     if url:
                         # Criar hyperlink para a norma
                         secao_latex += f"    \\item \\href{{{url}}}{{{nome_norma}}} - {descricao}\n"
                     else:
                         # Sem hyperlink se não há URL
                         secao_latex += f"    \\item {nome_norma} - {descricao}\n"
-                
+
                 secao_latex += "\\end{itemize}\n\n"
             else:
                 secao_latex += "\\textit{Nenhum requisito específico identificado para este equipamento.}\n\n"
-        
+
         return secao_latex
 
     @staticmethod
@@ -3667,27 +3668,27 @@ class AnalisadorRequerimentos:
                 )
                 for tipo_documento, documento in documentos_assinatura.items()
             }
-        
+
         # Calcular estatísticas gerais
         total_requerimentos = len(self.resultados_analise)
         total_documentos = sum(len(req.get("documentos_analisados", [])) for req in self.resultados_analise)
-        
+
         status_geral = {"CONFORME": 0, "NAO_CONFORME": 0, "INCONCLUSIVO": 0, "ERRO": 0, "PROCESSADO": 0}
         for req in self.resultados_analise:
             for status, count in req.get("resumo_status", {}).items():
                 if status in status_geral:
                     status_geral[status] += count
-        
+
         # Calcular tempos de análise e compilação
         tempo_analise_formatado = VALOR_NAO_DISPONIVEL
-        
+
         if self.tempo_inicio_analise and self.tempo_fim_analise:
             tempo_total_analise = self.tempo_fim_analise - self.tempo_inicio_analise
             tempo_analise_formatado = str(tempo_total_analise)#.split('.')[0]  # Remove microsegundos
-        
+
         # Preparar textos que precisam ser escapados
         data_analise = escapar_latex(datetime.now().strftime("%d/%m/%Y às %H:%M:%S"))
-        
+
         # Preparar textos com acentos para LaTeX
         sumario_executivo = "Sumário"
         estatisticas_gerais = "Estatísticas Gerais"
@@ -3698,15 +3699,15 @@ class AnalisadorRequerimentos:
         nao_conformes = "Não Conformes"
         nao_conforme_rec = "Não Conforme"
 
-        
+
         # Conteúdo do relatório LaTeX
         agora = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
         versao_git = 'v. 0.3.2'  # obter_versao_git()
         #utils_dir = Path(__file__).parent.parent / UTILS_DIR
         #classe_path = rf"{Path(__file__).parent.parent / UTILS_DIR / 'IEEEtran'}"
         #latex_content = f"""\\documentclass{{{classe_path}}}
-        latex_content = f"""\\documentclass[10pt,a4paper]{{article}}        
-\\usepackage[utf8]{{inputenc}} % interpreta o arquivo .tex como UTF-8 
+        latex_content = f"""\\documentclass[10pt,a4paper]{{article}}
+\\usepackage[utf8]{{inputenc}} % interpreta o arquivo .tex como UTF-8
 \\usepackage[T1]{{fontenc}}      % usa codificação de fonte T1 (suporta acentos latinos)
 \\usepackage{{lmodern}}          % usa uma fonte moderna com suporte a T1
 \\usepackage[portuguese,greek,english]{{babel}}
@@ -3720,7 +3721,7 @@ class AnalisadorRequerimentos:
 \\usepackage{{booktabs}}
 \\usepackage{{longtable}}
 \\usepackage{{amssymb}}          % para símbolos matemáticos como checkmark e times
-\\usepackage[normalem]{{ulem}}   
+\\usepackage[normalem]{{ulem}}
 \\usepackage[colorlinks=true,
             linkcolor=magenta,
             citecolor=magenta,
@@ -3749,7 +3750,7 @@ class AnalisadorRequerimentos:
 %\\tableofcontents
 
 \\section{{{sumario_executivo}}}
-Este relatório apresenta os resultados da análise automatizada de requerimentos do sistema 
+Este relatório apresenta os resultados da análise automatizada de requerimentos do sistema
 SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (SEI nº 8121635).
 \\subsection{{{estatisticas_gerais}}}
 \\begin{{itemize}}
@@ -3783,7 +3784,7 @@ SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (S
                     f"\\texttt{{{escapar_latex(nome_arquivo)}}}\n"
                 )
             latex_content += "\\end{itemize}\n\n"
-        
+
         # Adicionar seção para cada requerimento
         for i, req in enumerate(self.resultados_analise, 1):
             numero_req = fullpath_para_req(req.get("numero_requerimento"))
@@ -3804,22 +3805,22 @@ SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (S
             tempo_analise_req = req.get("tempo_total_analise_formatado", VALOR_NAO_DISPONIVEL)
             #resumo = req.get("resumo_status", {})
             #timestamp_analise = escapar_latex(req.get('timestamp_analise', 'N/A'))
-            
+
             # Obter o nome do OCD e equipamentos do primeiro documento CCT encontrado
             nome_ocd_completo = "OCD não identificado"
             equipamentos_encontrados = []
-            
+
             # Buscar o primeiro CCT com OCD válido
             for doc in documentos:
                 if doc.get("tipo") == TIPO_CCT:
                     dados_extraidos = doc.get("dados_extraidos", {})
                     nome_ocd_extraido = dados_extraidos.get("nome_ocd", "N/A")
                     equipamentos_doc = dados_extraidos.get("equipamentos", [])
-                    
+
                     # Coletar equipamentos se disponíveis
                     if equipamentos_doc:
                         equipamentos_encontrados.extend(equipamentos_doc)
-                    
+
                     if nome_ocd_extraido and nome_ocd_extraido != "N/A" and not nome_ocd_extraido.startswith('[ERRO]'):
                         # Se o nome já parece completo (>= 15 caracteres), usar diretamente
                         if len(nome_ocd_extraido) >= 15 and any(palavra in nome_ocd_extraido.lower() for palavra in ['ltda', 'sa', 'associação', 'fundação', 'organização', 'centro']):
@@ -3827,9 +3828,9 @@ SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (S
                         else:
                             nome_ocd_completo = self._obter_nome_completo_ocd(nome_ocd_extraido)
                         break  # Sair do loop após encontrar o primeiro OCD válido
-            
+
             nome_ocd_escapado = escapar_latex(nome_ocd_completo)
-            
+
             # Formatar lista de equipamentos como subitens numerados por ordem de ocorrência distinta.
             nomes_equipamentos, equipamentos_rotulos = (
                 self._preparar_equipamentos_lista_relatorio(equipamentos_encontrados)
@@ -3856,9 +3857,9 @@ SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (S
                 if self._indica_alteracao_homologacao(req, palavras_consolidadas)
                 else ""
             )
-            
+
             latex_content += f"""
-            \\newpage            
+            \\newpage
             \\section{{Requerimento {numero_req} ({status_download_latex})}}
             \\begin{{itemize}}
             \\item OCD: {nome_ocd_escapado}
@@ -3869,26 +3870,26 @@ SCH da ANATEL nos termos da Portaria Anatel nº 2257, de 03 de março de 2022 (S
             """
             '''
             latex_content += """
-Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste requerimento: 
+Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste requerimento:
 
-"""            
-            
+"""
+
             if palavras_consolidadas:
                 palavras_formatadas = []
-                
+
                 # Palavras encontradas em azul com contador
                 palavras_ordenadas = sorted(palavras_consolidadas.items(), key=lambda x: x[1], reverse=True)
                 for palavra, contador in palavras_ordenadas:
                     palavra_escapada = escapar_latex(palavra)
                     palavras_formatadas.append(f"    \\item \\textcolor{{blue}}{{{palavra_escapada} (x{contador})}}")
-                
+
                 latex_content += "\\begin{itemize}\n"
                 latex_content += "\n".join(palavras_formatadas)
                 latex_content += "\n\\end{itemize}\n\n"
             else:
                 latex_content += "\\textit{Nenhuma palavra-chave específica foi encontrada neste requerimento.}\n\n"
 
-            '''        
+            '''
             # Coletar normas aplicáveis para este requerimento
             normas_aplicaveis = self._coletar_normas_aplicaveis_requerimento(req)
             normas_verificadas = self._coletar_normas_verificadas_requerimento(req)
@@ -3953,12 +3954,12 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                 "contem_frase_produto_nao_acabado_ato4083",
                 False
             )
-            
+
             # Debug: Adicionar log para verificar se normas foram encontradas
             #log_info(f"Normas aplicáveis encontradas para {numero_req}: {len(normas_aplicaveis)} normas")
             #if normas_aplicaveis:
                 #log_info(f"Normas: {list(normas_aplicaveis.keys())}")
-                        
+
             # Manter as normas aplicáveis e verificadas separadas por documento para avaliar os status.
             normas_aplicaveis_por_tipo = {
                 "RACT": self._coletar_normas_aplicaveis_requerimento(req, TIPO_RACT),
@@ -4014,7 +4015,7 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
             # Coletar exigências de validação de normativos de RACT e CCT
             exigencias_validacao_normativos = []
             detalhes_consolidados = []
-            
+
             # Exigências de RACT
             documento_ract = next(
                 (doc for doc in documentos if doc.get("tipo") == TIPO_RACT),
@@ -4025,25 +4026,25 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                 detalhes_ract = documento_ract.get("detalhes_validacao_normativos_ract", [])
                 exigencias_validacao_normativos.extend(exigencias_ract)
                 detalhes_consolidados.extend(detalhes_ract)
-            
+
             # Exigências de CCT
             if documento_cct:
                 exigencias_cct = documento_cct.get("exigencias_validacao_normativos_cct", [])
                 detalhes_cct = documento_cct.get("detalhes_validacao_normativos_cct", [])
                 exigencias_validacao_normativos.extend(exigencias_cct)
                 detalhes_consolidados.extend(detalhes_cct)
-            
+
             # Consolidar exigências em uma única, se houver múltiplas
             exigencia_normativos_consolidada = None
             if exigencias_validacao_normativos:
                 # Passar detalhes consolidados para uma consolidação mais precisa
                 exigencia_normativos_consolidada = consolidar_exigencias_normativos(
-                    exigencias_validacao_normativos, 
+                    exigencias_validacao_normativos,
                     detalhes_consolidados if detalhes_consolidados else None
                 )
                 if exigencia_normativos_consolidada:
                     exigencias_validacao_normativos = [exigencia_normativos_consolidada]
-            
+
             # Coletar exigência de módulos RF atrelados (se houver)
             exigencia_modulos_rf_atrelados = None
             if documento_cct:
@@ -4090,9 +4091,11 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                 )
 
             # Validar e-mail do fabricante
+            # Cast self.ocds para List[Dict] pois é carregado de OCDs.json (lista) ou {} (dict vazio em erro)
+            ocds_list = self.ocds if isinstance(self.ocds, list) else None
             validacao_email_fabricante = _validar_email_fabricante(
                 req.get("dados_requerimento"),
-                self.ocds
+                ocds_list
             )
 
             caracteristicas_validadas = self._validar_caracteristicas_tecnicas_json(
@@ -4178,7 +4181,7 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
 
         # Coletar todas as palavras-chave globais
         todas_palavras_encontradas, todas_palavras_nao_encontradas = self._coletar_todas_palavras_chave_globais()
-        
+
         # Adicionar seção global de palavras-chave
         latex_content += f"""
 \\newpage
@@ -4187,38 +4190,38 @@ Lista completa de todas as palavras-chave identificadas durante a análise dos r
 
 \\subsection{{Palavras-chave encontradas}}
 """
-        
+
         if todas_palavras_encontradas:
             palavras_encontradas_ordenadas = sorted(todas_palavras_encontradas)
             palavras_encontradas_formatadas = []
             for palavra in palavras_encontradas_ordenadas:
                 palavra_escapada = escapar_latex(palavra)
                 palavras_encontradas_formatadas.append(palavra_escapada)
-            
+
             latex_content += " ".join(palavras_encontradas_formatadas)
             latex_content += "\n\n"
         else:
             latex_content += "\\textit{Nenhuma palavra-chave foi encontrada nos documentos analisados.}\n\n"
-        
+
         latex_content += """\\subsection{Palavras-chave não encontradas}
 """
-        
+
         if todas_palavras_nao_encontradas:
             palavras_nao_encontradas_ordenadas = sorted(todas_palavras_nao_encontradas)
             palavras_nao_encontradas_formatadas = []
             for palavra in palavras_nao_encontradas_ordenadas:
                 palavra_escapada = escapar_latex(palavra)
                 palavras_nao_encontradas_formatadas.append(palavra_escapada)
-            
+
             latex_content += " ".join(palavras_nao_encontradas_formatadas)
             latex_content += "\n\n"
         else:
             latex_content += "\\textit{Não há palavras-chave não encontradas.}\n\n"
-        
+
         # Gerar seção de requisitos legais
         equipamentos_unicos = self._coletar_equipamentos_unicos()
         secao_requisitos = self._gerar_secao_requisitos_legais(equipamentos_unicos)
-        
+
         # Finalizar o documento
         latex_content += f"""
 \\section{{{referencias}}}
@@ -4229,7 +4232,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
 
 \\end{{document}}
 """
-        
+
         # Salvar arquivo LaTeX
         try:
             with open(caminho_relatorio, 'w', encoding='utf-8') as f:
@@ -4239,7 +4242,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
         except Exception as e:
             log_erro(f"Erro ao gerar relatório LaTeX: {str(e)}")
             return ""
-    
+
     def _compilar_latex_para_pdf(self, caminho_latex: str) -> str:
         """Compila o arquivo LaTeX para PDF usando pdflatex."""
         caminho_pdf = ""
@@ -4250,34 +4253,34 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
             if not caminho_latex_path.is_absolute():
                 caminho_latex_path = self.pasta_resultados / caminho_latex_path
             caminho_latex_absoluto = str(caminho_latex_path.resolve())
-            
+
             # Executar pdflatex
             log_info(f"Compilando LaTeX: {caminho_latex_absoluto}")
             resultado = subprocess.run([
-                "pdflatex", 
+                "pdflatex",
                 "-output-directory", str(self.pasta_resultados.resolve()),
                 caminho_latex_absoluto
             ], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=str(self.pasta_resultados.resolve()))
-            
+
             if resultado.returncode == 0:
                 resultado = subprocess.run([
-                    "pdflatex", 
+                    "pdflatex",
                     "-output-directory", str(self.pasta_resultados.resolve()),
                     caminho_latex_absoluto
                 ], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=str(self.pasta_resultados.resolve()))
 
                 if resultado.returncode == 0:
                     resultado = subprocess.run([
-                        "pdflatex", 
+                        "pdflatex",
                         "-output-directory", str(self.pasta_resultados.resolve()),
                         caminho_latex_absoluto
                     ], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=str(self.pasta_resultados.resolve()))
-        
+
                     if resultado.returncode == 0:
                         caminho_pdf = caminho_latex_absoluto.replace(EXT_TEX, EXT_PDF)
                         log_info(f"PDF gerado com sucesso: {caminho_pdf}")
                         # Mantém apenas .tex, .pdf e .json
-                        exts_permitidas = {EXT_TEX, EXT_PDF, EXT_JSON}                    
+                        exts_permitidas = {EXT_TEX, EXT_PDF, EXT_JSON}
                         for arquivo in self.pasta_resultados.iterdir():
                             if arquivo.is_file() and arquivo.suffix.lower() not in exts_permitidas:
                                 log_info(f"Apagando: {arquivo}")
@@ -4287,7 +4290,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 else:
                     log_erro(f"Erro na compilação LaTeX: {resultado.stderr}")
                     #return caminho_latex_absoluto  # Retorna o .tex se falhar
-       
+
         except FileNotFoundError:
             log_erro("pdflatex não encontrado. Instale uma distribuição LaTeX (TeX Live, MiKTeX)")
             # Retornar caminho absoluto se disponível, senão o original
@@ -4306,13 +4309,13 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
             return caminho_pdf
         else:
             return caminho_latex_absoluto
-    
+
     def _salvar_resultados_json(self) -> str:
         """Salva os resultados da análise em formato JSON."""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         nome_arquivo = f"resultados_analise_{timestamp}.json"
         caminho_json = self.pasta_resultados / nome_arquivo
-        
+
         try:
             with open(caminho_json, 'w', encoding='utf-8') as f:
                 json.dump(self.resultados_analise, f, indent=2, ensure_ascii=False)
@@ -4321,24 +4324,24 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
         except Exception as e:
             log_erro(f"Erro ao salvar JSON: {str(e)}")
             return ""
-    
+
     def executar_analise(self):
         """Método principal para executar a análise completa."""
         try:
             # Obter escopo da análise
             escopo = self._obter_escopo_analise()
-            
+
             if escopo == "CANCELAR":
                 log_info("❌ Análise cancelada pelo usuário.")
                 return
 
             self._requerimento_atual = None
             self._erros_leitura_pdf = {}
-            
+
             # Iniciar cronômetro da análise
             self.tempo_inicio_analise = datetime.now()
             log_info(f"\n🔄 Iniciando análise...")
-            
+
             if escopo == "*":
                 # Analisar todos os requerimentos
                 requerimentos = self._listar_requerimentos()
@@ -4353,7 +4356,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                     # só para debug
                     #if req not in ["25.07808"]:
                     #    continue
-                    processar_requerimentos_excel(req)                    
+                    processar_requerimentos_excel(req)
                     resultado = self._analisar_requerimento_individual(req)
                     if resultado:
                         self.resultados_analise.append(resultado)
@@ -4363,30 +4366,30 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 resultado = self._analisar_requerimento_individual(escopo)
                 if resultado:
                     self.resultados_analise.append(resultado)
-            
+
             if not self.resultados_analise:
                 log_info("❌ Nenhum resultado de análise foi gerado.")
                 return
-            
+
             # Finalizar cronômetro da análise
             self.tempo_fim_analise = datetime.now()
             tempo_total_analise = self.tempo_fim_analise - self.tempo_inicio_analise
             tempo_analise_formatado = str(tempo_total_analise)#.split('.')[0]  # Remove microsegundos
             log_info(f"\n✅ Análise concluída! Processados {len(self.resultados_analise)} requerimento(s) em {tempo_analise_formatado}")
-            
+
             # Salvar resultados em JSON
             log_info("💾 Salvando resultados JSON...")
             caminho_json = self._salvar_resultados_json()
-            
+
             # Gerar relatório LaTeX
             log_info("📄 Gerando relatório LaTeX...")
             caminho_latex = self._gerar_relatorio_latex()
-            
+
             if caminho_latex:
                 # Tentar compilar para PDF
-                log_info("🔄 Compilando relatório para PDF...")                
-                caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)                
-                
+                log_info("🔄 Compilando relatório para PDF...")
+                caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)
+
                 log_info(f"\n🎉 Análise finalizada com sucesso!")
                 log_info(f"📁 Resultados salvos em: {self.pasta_resultados}")
                 if caminho_json:
@@ -4395,7 +4398,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                     log_info(f"📄 LaTeX: {Path(caminho_latex).name}")
                     if caminho_pdf != caminho_latex:
                         log_info(f"📋 PDF: {Path(caminho_pdf).name}")
-            
+
         except KeyboardInterrupt:
             log_info("\n❌ Análise interrompida pelo usuário.")
         except Exception as e:

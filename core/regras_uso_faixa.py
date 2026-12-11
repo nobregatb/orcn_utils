@@ -101,27 +101,27 @@ def obter_regra_frequencia(frequencia: float, normas=None) -> Optional[dict]:
 
 def obter_regra_faixa_integra(freq_min: float, freq_max: float, normas=None) -> Optional[dict]:
     """Retorna a regra que contém INTEGRALMENTE a faixa [freq_min, freq_max].
-    
+
     VALIDAÇÃO RIGOROSA: A faixa declarada deve estar completamente contida em uma ÚNICA
     entrada de faixas.json (inclusive as bordas).
-    
+
     Se `normas` for informado, filtra apenas regras compatíveis com os atos.
     Se múltiplas regras cobrem a faixa integralmente, retorna a MENOS RESTRITIVA.
-    
+
     Returns:
         dict: A regra que contém integralmente a faixa, ou None se nenhuma regra aplica.
     """
     normas_ativas = normalizar_normas(normas)
-    
+
     # Encontrar todas as regras que contêm integralmente [freq_min, freq_max]
     regras_candidatas = [
         regra for regra in BASE_REGRAS_UNIFICADAS
         if regra["faixa"][0] <= freq_min and freq_max <= regra["faixa"][1]
     ]
-    
+
     if not regras_candidatas:
         return None
-    
+
     # Filtrar por normas se informadas
     if normas_ativas:
         regras_das_normas = [
@@ -129,10 +129,10 @@ def obter_regra_faixa_integra(freq_min: float, freq_max: float, normas=None) -> 
         ]
         if regras_das_normas:
             regras_candidatas = regras_das_normas
-    
+
     if not regras_candidatas:
         return None
-    
+
     # Retornar a menos restritiva (mais permissiva)
     return max(regras_candidatas, key=_permissividade_regra)
 
@@ -155,7 +155,7 @@ class FrequenciaItem(BaseModel):
     faixa_frequencias_tx: str = Field(..., alias="Faixa de Frequências Tx (MHz)")
     tecnologia: Optional[str] = Field(None, alias="Tecnologia")
     especificacoes_ambiente: Optional[str] = Field(None, description="Ex: indoor ou outdoor")
-    
+
     # Campos técnicos mapeados do JSON
     potencia_max_saida_w: Optional[str] = Field(None, alias="Potência Máxima de Saída (W)")
     potencia_media_eirp_dbm: Optional[str] = Field(None, alias="Potência Média E.I.R.P. (dBm)")

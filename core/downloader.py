@@ -9,15 +9,15 @@ from datetime import datetime
 from core.utils import carregar_log_downloads
 from core.log_print import log_info, log_erro, log_erro_critico
 from core.const import (
-    BOTOES, CHROME_PATH, TBN_FILES_FOLDER, CHROME_PROFILE_DIR, 
+    BOTOES, CHROME_PATH, TBN_FILES_FOLDER, CHROME_PROFILE_DIR,
     REQUERIMENTOS_DIR_INBOX, MOSAICO_BASE_URL, BOTOES_PDF, CHROME_ARGS,
     TIMEOUT_SESSAO_MFA, MAX_TENTATIVAS_BOTAO, MAX_TENTATIVAS_DOWNLOAD,
-    EXCEL_SHEET_NAME, EXCEL_TABLE_NAME, STATUS_EM_ANALISE, STATUS_AUTOMATICO, 
-    SEPARADOR_LINHA, MENSAGENS_STATUS, MENSAGENS_ERRO, CARACTERES_INVALIDOS, 
+    EXCEL_SHEET_NAME, EXCEL_TABLE_NAME, STATUS_EM_ANALISE, STATUS_AUTOMATICO,
+    SEPARADOR_LINHA, MENSAGENS_STATUS, MENSAGENS_ERRO, CARACTERES_INVALIDOS,
     FORMATO_NOME_ARQUIVO, CSS_SELECTORS, TAB_REQUERIMENTOS, TIPOS_DOCUMENTOS, FRASES
 )
 from core.utils import (
-    is_bundled, get_files_folder, get_profile_dir, req_para_fullpath, 
+    is_bundled, get_files_folder, get_profile_dir, req_para_fullpath,
     criar_pasta_se_nao_existir, carregar_json, salvar_json,
     requerimento_ja_baixado, marcar_requerimento_em_progresso,
     marcar_requerimento_concluido, marcar_requerimento_com_erro,
@@ -34,12 +34,12 @@ def criar_json_dos_novos_requerimentos(rows):
     """Cria arquivos JSON para novos requerimentos"""
     for i, row in enumerate(rows, start=1):
         try:
-            cols = row.query_selector_all("td") 
+            cols = row.query_selector_all("td")
             dados = [col.inner_text().strip() for col in cols]
             # if dados[TAB_REQUERIMENTOS['status']] in STATUS_EM_ANALISE:
             if type(dados) == list and len(dados) > 0:
                 # Cria um dicionário com os dados do requerimento usando TAB_REQUERIMENTOS
-                requerimento_json = {}                
+                requerimento_json = {}
                 for atributo, indice in TAB_REQUERIMENTOS.items():
                     if indice < len(dados):
                         valor = dados[indice]
@@ -50,7 +50,7 @@ def criar_json_dos_novos_requerimentos(rows):
                             requerimento_json[atributo] = valor
                     else:
                         requerimento_json[atributo] = ""
-                
+
                 # Validação crítica dos dados do requerimento
                 from core.utils import validar_dados_criticos
                 validar_dados_criticos(
@@ -58,11 +58,11 @@ def criar_json_dos_novos_requerimentos(rows):
                     nome_requerimento=requerimento_json.get('num_req', 'DESCONHECIDO'),
                     contexto="criação de JSON de novos requerimentos"
                 )
-                
+
                 pasta = criar_pasta_se_nao_existir(requerimento_json['num_req'])
                 nome_pasta = os.path.basename(pasta)
                 caminho_json = os.path.join(pasta, f"{nome_pasta[1:]}.json")
-                
+
                 # Só cria o arquivo se ele não existir
                 if not os.path.exists(caminho_json):
                     dados_json = {}
@@ -87,7 +87,7 @@ def wait_primefaces_ajax(page, timeout=15000):
             }""",
             timeout=timeout
         )
-    except:
+    except Exception:
         pass
     time.sleep(0.3)
 
@@ -97,14 +97,14 @@ def primefaces_click(page, element, description="elemento"):
     Clica em botões submit do PrimeFaces (type="submit").
     Esses botões precisam submeter o formulário via AJAX.
     """
-    
+
     # Scroll até o elemento
     try:
         element.scroll_into_view_if_needed()
         time.sleep(0.3)
-    except:
+    except Exception:
         pass
-    
+
     # MÉTODO 1: Executa o onclick diretamente se existir
     try:
         onclick_executed = page.evaluate("""(button) => {
@@ -121,28 +121,28 @@ def primefaces_click(page, element, description="elemento"):
             }
             return false;
         }""", element)
-        
+
         if onclick_executed:
             log_info("✅ Onclick executado diretamente")
             time.sleep(1)
             return True
     except Exception as e:
         X = 1#log_erro(f"Onclick falhou: {str(e)[:50]}")
-    
+
     # MÉTODO 2: Submit via PrimeFaces.ajax.Request
     try:
         success = page.evaluate("""(button) => {
             try:
                 const form = button.closest('form');
                 if (!form) return false;
-                
+
                 // Cria input hidden com dados do botão
                 const hiddenInput = document.createElement('input');
                 hiddenInput.type = 'hidden';
                 hiddenInput.name = button.name || button.id;
                 hiddenInput.value = button.value || button.id;
                 form.appendChild(hiddenInput);
-                
+
                 // Usa PrimeFaces.ajax.Request se disponível
                 if (typeof PrimeFaces !== 'undefined' && PrimeFaces.ajax && PrimeFaces.ajax.Request) {
                     const options = {
@@ -152,24 +152,24 @@ def primefaces_click(page, element, description="elemento"):
                         formId: form.id,
                         params: []
                     };
-                    
+
                     const paramObj = {};
                     paramObj[button.name || button.id] = button.value || button.id;
                     options.params.push(paramObj);
-                    
+
                     PrimeFaces.ajax.Request.handle(options);
                     return true;
                 }
-                
+
                 // Fallback: dispara submit
                 const submitEvent = new Event('submit', {
                     bubbles: true,
                     cancelable: true
                 });
-                
+
                 form._submitButton = button;
                 form.dispatchEvent(submitEvent);
-                
+
                 if (!submitEvent.defaultPrevented) {
                     if (typeof jsf !== 'undefined' && jsf.ajax && jsf.ajax.request) {
                         jsf.ajax.request(button, null, {
@@ -179,14 +179,14 @@ def primefaces_click(page, element, description="elemento"):
                     }
                     form.submit();
                 }
-                
+
                 return true;
             } catch (e) {
                 console.error('Erro ao submeter:', e);
                 return false;
             }
         }""", element)
-        
+
         if success:
             log_info("✅ Aguardando resposta do Mosaico...")
             time.sleep(1)
@@ -195,7 +195,7 @@ def primefaces_click(page, element, description="elemento"):
             log_erro("Submit falhou")
     except Exception as e:
         x = 1 #log_erro(f"Erro: {str(e)[:80]}")
-    
+
     # MÉTODO 3: Force click como último recurso
     try:
         #log_info("🔄 Tentando force click...")
@@ -205,7 +205,7 @@ def primefaces_click(page, element, description="elemento"):
         return True
     except Exception as e:
         log_erro(f"Force click falhou: {str(e)[:50]}")
-    
+
     return False
 
 
@@ -224,23 +224,23 @@ def preencher_minuta(page, rad_restrita: bool = True):
         # Clica no botão de características técnicas
         btn_carac = page.get_by_role("button", name=BOTOES['caracteristicas'])
         if btn_carac.count() > 0 and rad_restrita:
-            btn_carac.click(no_wait_after=True)            
+            btn_carac.click(no_wait_after=True)
             # Aguarda carregamento
             page.wait_for_selector(".ui-blockui", state="detached", timeout=15000)
             wait_primefaces_ajax(page)
-            #time.sleep(1)            
+            #time.sleep(1)
             # Busca e preenche o textarea
             try:
                 #observação sobre radiação restrita
                 page.fill("textarea:visible", FRASES['radiacao_Restrita_ct'])
                 # Clica no botão salvar
-                botao_salvar = page.get_by_role("button", name="Salvar") 
-                if botao_salvar: 
+                botao_salvar = page.get_by_role("button", name="Salvar")
+                if botao_salvar:
                     elements = page.query_selector_all('[id^="formAnalise\\:j_idt"][title="Salvar"]')
                     el = elements[0]
-                    btn_str = el.get_attribute("id")                                                                     
+                    btn_str = el.get_attribute("id")
                     page.evaluate(f"""
-                        const btn = document.getElementById('{btn_str}');                        
+                        const btn = document.getElementById('{btn_str}');
                         btn.dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true }}));
                         btn.dispatchEvent(new MouseEvent('mouseup', {{ bubbles: true }}));
                         btn.dispatchEvent(new MouseEvent('click', {{ bubbles: true }}));
@@ -250,30 +250,30 @@ def preencher_minuta(page, rad_restrita: bool = True):
                     log_erro("❌ Botão salvar características não encontrado")
             except Exception as e:
                 log_erro(f"❌ Erro ao preencher características: {str(e)[:500]}")
-        
+
         # ========================
         # PARTE 2: INFORMAÇÕES ADICIONAIS
         # ========================
         log_info("📋 Acessando Informações Adicionais...")
-        
+
         # Clica no botão de informações adicionais
         time.sleep(3)
         btn_infos = page.get_by_role("button", name=BOTOES['infos_adicionais'])
-        
+
         while btn_infos.count() == 0:
             btn_infos = page.get_by_role("button", name=BOTOES['infos_adicionais'])
 
         btn_infos.click(no_wait_after=True)
-        
+
         # Aguarda carregamento
         page.wait_for_selector(".ui-blockui", state="detached", timeout=15000)
         wait_primefaces_ajax(page)
         time.sleep(1)
-        
+
         log_info("✅ Página de Informações Adicionais carregada")
-        
+
         # Ativa o checkbox
-        try:            
+        try:
             checkbox_div = page.query_selector("#formAnalise\\:checkBoxAcompanharProcesso")
             while not checkbox_div:
                 checkbox_div = page.query_selector("#formAnalise\\:checkBoxAcompanharProcesso")
@@ -291,9 +291,9 @@ def preencher_minuta(page, rad_restrita: bool = True):
                     # Preenche o textarea das informações adicionais
                     try:
                         textarea_infos = page.query_selector("#formAnalise\\:textAreaAcompanhar")
-                        if textarea_infos:                    
+                        if textarea_infos:
                             page.fill("#formAnalise\\:textAreaAcompanhar", FRASES['analise_simplificada'])
-                            log_info("✅ Textarea de informações adicionais preenchido")                    
+                            log_info("✅ Textarea de informações adicionais preenchido")
                             # Clica no botão salvar informações adicionais
                             botao_salvar_infos = page.get_by_role("button", name="Salvar")
                             if botao_salvar_infos:
@@ -310,10 +310,10 @@ def preencher_minuta(page, rad_restrita: bool = True):
             else:
                 log_erro("❌ Checkbox não encontrado")
         except Exception as e:
-            log_erro(f"❌ Erro ao ativar checkbox: {str(e)[:50]}")            
-        
+            log_erro(f"❌ Erro ao ativar checkbox: {str(e)[:50]}")
+
         log_info("📝 Preenchimento de minuta concluído")
-        
+
     except Exception as e:
         log_erro(f"❌ Erro crítico no preenchimento de minuta: {str(e)[:80]}")
 
@@ -337,40 +337,40 @@ def solicitar_reautenticacao_mfa():
 def baixar_pdfs(page, requerimento, tempo_primeiro_download):
     """
     Baixa todos os PDFs da página de anexos com retry inteligente
-    
+
     Args:
         page: Objeto page do Playwright
         requerimento: Número do requerimento (formato XX/XXXXX)
         tempo_primeiro_download: Tempo do primeiro download bem-sucedido (None se ainda não houve)
-    
+
     Returns:
         tuple: (total_pdfs_baixados, tempo_primeiro_download_atualizado, downloads_sem_erro)
     """
     num, ano = requerimento.split("/")
-    
+
     # Cria a pasta do requerimento se não existir
     pasta_destino = criar_pasta_se_nao_existir(requerimento)
-    
+
     total_pdfs_baixados = 0
     houve_erro_processamento = False
-    
+
     # Percorre cada botão para revelar PDFs
     for nome_botao in BOTOES_PDF:
         tentativa_botao = 0
         sucesso_botao = False
-        
+
         # Retry para cada botão
         while tentativa_botao < MAX_TENTATIVAS_BOTAO and not sucesso_botao:
             tentativa_botao += 1
-            
+
             try:
                 # Busca o botão pelo nome/texto
                 botao = page.get_by_role("button", name=nome_botao)
-                
+
                 # Verifica se o botão NÃO existe - indica erro
                 if botao.count() == 0:
                     log_erro(f"❌ Botão '{nome_botao}' não encontrado (tentativa {tentativa_botao}/{MAX_TENTATIVAS_BOTAO})")
-                    
+
                     # Verifica se passou de 30 minutos desde o primeiro download
                     if tempo_primeiro_download is not None:
                         tempo_decorrido = time.time() - tempo_primeiro_download
@@ -379,42 +379,42 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                             solicitar_reautenticacao_mfa()
                             # Zera o contador após re-autenticação
                             tempo_primeiro_download = time.time()
-                    
+
                     # Aguarda antes de tentar novamente
                     time.sleep(2)
                     continue
-                
+
                 # Clica no botão para revelar PDFs
                 log_info(f"🎯 Buscando: {nome_botao}")
                 botao.first.click()
-                
+
                 # Aguarda o carregamento dos PDFs
                 time.sleep(1)
                 wait_primefaces_ajax(page)
-                
+
                 # Busca todos os links de PDF que foram revelados
                 pdf_links = page.query_selector_all("a[href*='.pdf'], a[href*='download']")
-                
+
                 # Extrai informações da tabela
                 tabela = page.query_selector("table.analiseTable")
                 linhas_dados = []
-                
+
                 if tabela:
                     # Pega todas as linhas da tabela (exceto cabeçalho)
                     linhas = tabela.query_selector_all("tr")
-                    
+
                     # Identifica o cabeçalho (primeira linha)
                     if len(linhas) > 0:
                         cabecalho = linhas[0].query_selector_all("th, td")
                         headers = [col.inner_text().strip() for col in cabecalho]
                         # Mantém o último registro válido para preencher linhas parciais da tabela.
                         ultimo_dado = {}
-                        
+
                         # Processa as linhas de dados (exceto cabeçalho)
                         for linha in linhas[1:]:
                             colunas = linha.query_selector_all("th, td")
                             dados = [col.inner_text().strip() for col in colunas]
-                            
+
                             if len(dados) >= len(headers):
                                 linha_info = {}
                                 for i, header in enumerate(headers):
@@ -435,61 +435,61 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                 linha_info[headers[8]] = dados[6] if len(dados) > 6 else "X"  # Usa o valor da coluna atual se existir
                                 linha_info[headers[9]] = ultimo_dado.get(headers[9], "X")  # Usa o valor do último dado para a nona coluna
                                 linha_info[headers[10]] = dados[7] if len(dados) > 7 else "X"  # Usa o valor da coluna atual se existir
-                                linha_info[headers[11]] = dados[8] if len(dados) > 8 else "X"  # Usa o valor da coluna atual se existir                                
+                                linha_info[headers[11]] = dados[8] if len(dados) > 8 else "X"  # Usa o valor da coluna atual se existir
                                 linhas_dados.append(linha_info)
-                
+
                 if pdf_links:
                     log_info(f"📄 {len(pdf_links)} PDF(s) encontrado(s) para {nome_botao}")
-                    
+
                     # Verifica se há correspondência entre PDFs e linhas da tabela
                     if len(pdf_links) != len(linhas_dados):
                         log_info(f"⚠ AVISO: {len(pdf_links)} PDFs mas {len(linhas_dados)} linhas na tabela!")
-                    
+
                     # Conta quantos PDFs foram processados (baixados ou já existentes)
                     pdfs_processados_neste_botao = 0
-                    
+
                     # Baixa cada PDF encontrado
                     for idx, link in enumerate(pdf_links):
                         tentativa_download = 0
                         download_bem_sucedido = False
-                        
+
                         while tentativa_download < MAX_TENTATIVAS_DOWNLOAD and not download_bem_sucedido:
                             tentativa_download += 1
-                            
+
                             try:
                                 # Verifica se o link está visível/disponível
                                 if not link.is_visible():
                                     break
-                                
+
                                 # Pega informações da linha correspondente da tabela
                                 linha_info = None
                                 if idx < len(linhas_dados):
                                     linha_info = linhas_dados[idx]
-                                
+
                                 # Gera nome do arquivo baseado nas informações da tabela (ANTES do download)
                                 nome_arquivo_temp = f"anexo_{idx + 1}.pdf"  # Nome temporário padrão
-                                
+
                                 if linha_info:
                                     try:
                                         # Extrai informações da tabela
                                         doc_id = linha_info.get("ID", f"#{idx + 1}")
                                         tipo_doc = linha_info.get("Tipo de Documento", "Documento")
                                         data_hora = linha_info.get("Data - Hora", "")
-                                        
+
                                         # Processa a data para formato yyyy.mm.dd
                                         data_formatada = ""
                                         if data_hora:
                                             try:
                                                 # Remove espaços extras e separa data da hora
                                                 data_parte = data_hora.split()[0] if data_hora else ""
-                                                
+
                                                 # Padrões de data comuns
                                                 padroes = [
                                                     r"(\d{2})/(\d{2})/(\d{4})",  # dd/mm/yyyy
                                                     r"(\d{4})-(\d{2})-(\d{2})",  # yyyy-mm-dd
                                                     r"(\d{2})-(\d{2})-(\d{4})",  # dd-mm-yyyy
                                                 ]
-                                                
+
                                                 for padrao in padroes:
                                                     match = re.search(padrao, data_parte)
                                                     if match:
@@ -497,10 +497,10 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                                             dia, mes, ano_data = match.groups()
                                                         else:  # yyyy-mm-dd
                                                             ano_data, mes, dia = match.groups()
-                                                        
+
                                                         data_formatada = f"{ano_data}.{mes.zfill(2)}.{dia.zfill(2)}"
                                                         break
-                                                
+
                                                 if not data_formatada:
                                                     data_formatada = "0000.00.00"
                                             except Exception as e:
@@ -508,14 +508,14 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                                 log_erro(f"Erro ao processar data: {str(e)[:50]}")
                                         else:
                                             data_formatada = "0000.00.00"
-                                        
+
                                         # Limpa caracteres inválidos para nome de arquivo
                                         tipo_doc_limpo = re.sub(CARACTERES_INVALIDOS, '_', tipo_doc)
                                         doc_id_limpo = re.sub(CARACTERES_INVALIDOS, '_', str(doc_id))
-                                        
+
                                         # Monta o novo nome: [tipo][data - ID id] nome_original [req num de ano].ext
                                         nome_arquivo_temp = f"[{tipo_doc_limpo}][{data_formatada} - ID {doc_id_limpo}] temp [req {num} de {ano}].pdf"
-                                        
+
                                     except Exception as e:
                                         log_erro(f"Erro ao processar informações da tabela: {str(e)[:50]}")
                                         # Fallback para nome simples
@@ -523,17 +523,17 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                 else:
                                     # Fallback quando não há informação da tabela
                                     nome_arquivo_temp = f"[{nome_botao}] anexo_{idx + 1}.pdf"
-                                
+
                                 # Procura por arquivos existentes que começem com o mesmo padrão
                                 nome_base_busca = nome_arquivo_temp.split('] temp [')[0] + ']'  # Remove "temp" e tudo depois
                                 arquivos_existentes = [f for f in os.listdir(pasta_destino) if f.startswith(nome_base_busca)]
-                                
+
                                 if arquivos_existentes:
                                     #log_info(f"⏭️ Arquivo já existe, pulando: {arquivos_existentes[0]}")
                                     download_bem_sucedido = True  # Marca como sucesso para não tentar novamente
                                     pdfs_processados_neste_botao += 1  # Conta como processado
                                     break
-                                
+
                                 # Se não existe, faz o download
                                 url_download = page.evaluate("link => link.href", link)
                                 if not url_download or url_download.startswith("javascript:"):
@@ -544,7 +544,7 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                     raise RuntimeError(
                                         f"Falha ao baixar anexo: HTTP {resposta_download.status}"
                                     )
-                                
+
                                 # Pega o nome real do arquivo baixado
                                 cabecalho_disposicao = resposta_download.headers.get("content-disposition", "")
                                 nome_enviado = re.search(
@@ -553,17 +553,17 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                 nome_arquivo_real = nome_enviado.group(1) if nome_enviado else ""
                                 if not nome_arquivo_real or nome_arquivo_real == "":
                                     nome_arquivo_real = f"anexo_{idx + 1}.pdf"
-                                
+
                                 # Extrai nome base e extensão do arquivo real
                                 nome_base_real, extensao_real = os.path.splitext(nome_arquivo_real)
-                                
+
                                 # Monta o nome final usando o nome real do arquivo
                                 if linha_info:
                                     try:
                                         doc_id = linha_info.get("ID", f"#{idx + 1}")
                                         tipo_doc = linha_info.get("Tipo de Documento", "Documento")
                                         data_hora = linha_info.get("Data - Hora", "")
-                                        
+
                                         # Usa a mesma lógica de formatação de data
                                         data_formatada = "0000.00.00"
                                         if data_hora:
@@ -582,34 +582,34 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                                         ano_data, mes, dia = match.groups()
                                                     data_formatada = f"{ano_data}.{mes.zfill(2)}.{dia.zfill(2)}"
                                                     break
-                                        
+
                                         tipo_doc_limpo = re.sub(CARACTERES_INVALIDOS, '_', tipo_doc)
                                         doc_id_limpo = re.sub(CARACTERES_INVALIDOS, '_', str(doc_id))
-                                        
+
                                         nome_arquivo_final = f"[{tipo_doc_limpo}][{data_formatada} - ID {doc_id_limpo}] {nome_base_real} [req {num} de {ano}]{extensao_real}"
                                     except:
                                         nome_arquivo_final = f"[{nome_botao}] {nome_base_real}{extensao_real}"
                                 else:
                                     nome_arquivo_final = f"[{nome_botao}] {nome_base_real}{extensao_real}"
-                                
+
                                 # Salva o arquivo com o nome final
                                 caminho_completo = os.path.join(pasta_destino, nome_arquivo_final)
                                 with open(caminho_completo, "wb") as arquivo_download:
                                     arquivo_download.write(resposta_download.body())
-                                
+
                                 log_info(f"✅ Baixado: {nome_arquivo_final}")
                                 total_pdfs_baixados += 1
                                 pdfs_processados_neste_botao += 1  # Conta como processado
                                 download_bem_sucedido = True
-                                
+
                                 # Marca o tempo do primeiro download
                                 if tempo_primeiro_download is None:
                                     tempo_primeiro_download = time.time()
                                     log_info("⏱️ Primeiro download realizado - iniciando contagem de tempo")
-                                
+
                             except Exception as e:
                                 log_erro(f"❌ Erro ao baixar PDF {idx + 1} de {nome_botao} (tent {tentativa_download}/{MAX_TENTATIVAS_DOWNLOAD}): {str(e)[:50]}")
-                                
+
                                 # Verifica se passou de 30 minutos desde o primeiro download
                                 if tempo_primeiro_download is not None:
                                     tempo_decorrido = time.time() - tempo_primeiro_download
@@ -618,11 +618,11 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                                         solicitar_reautenticacao_mfa()
                                         # Zera o contador após re-autenticação
                                         tempo_primeiro_download = time.time()
-                                
+
                                 if tentativa_download < MAX_TENTATIVAS_DOWNLOAD:
                                     log_info(f"🔄 Tentando novamente em 2 segundos...")
                                     time.sleep(2)
-                    
+
                     # Verifica se todos os PDFs esperados foram processados (baixados ou já existentes)
                     if len(pdf_links) > 0 and pdfs_processados_neste_botao == len(pdf_links):
                         sucesso_botao = True
@@ -633,14 +633,14 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                     elif len(pdf_links) > 0:
                         # Nenhum arquivo foi processado
                         log_erro(f"❌ Nenhum dos {len(pdf_links)} PDFs foi processado")
-                    
+
                 else:
                     log_info(f"ℹ️ Nenhum PDF encontrado para: {nome_botao}")
                     sucesso_botao = True  # Não há PDFs, então não precisa tentar novamente
-                    
+
             except Exception as e:
                 log_erro(f"❌ Erro ao processar botão {nome_botao} (tentativa {tentativa_botao}/{MAX_TENTATIVAS_BOTAO}): {str(e)[:50]}")
-                
+
                 # Verifica se passou de 30 minutos desde o primeiro download
                 if tempo_primeiro_download is not None:
                     tempo_decorrido = time.time() - tempo_primeiro_download
@@ -649,19 +649,19 @@ def baixar_pdfs(page, requerimento, tempo_primeiro_download):
                         solicitar_reautenticacao_mfa()
                         # Zera o contador após re-autenticação
                         tempo_primeiro_download = time.time()
-                
+
                 if tentativa_botao < MAX_TENTATIVAS_BOTAO:
                     log_info(f"🔄 Tentando botão novamente em 2 segundos...")
                     time.sleep(2)
 
         if not sucesso_botao:
             houve_erro_processamento = True
-    
+
     if total_pdfs_baixados > 0:
         #log_info("⚠️ Nenhum PDF foi baixado")
     #else:
         log_info(f"💾 Total de {total_pdfs_baixados} PDF(s) salvos em: {pasta_destino}")
-    
+
     downloads_sem_erro = not houve_erro_processamento
     return total_pdfs_baixados, tempo_primeiro_download, downloads_sem_erro
 
@@ -675,18 +675,18 @@ def abrir_caixa_de_entrada(page_obj, retorno_para_estudo=False):
 
     # Clica em "Em Análise"
     if not retorno_para_estudo:
-        page_obj.click(CSS_SELECTORS['menu_emAnalise'], timeout=3600000) 
-        
+        page_obj.click(CSS_SELECTORS['menu_emAnalise'], timeout=3600000)
+
     else:  # Clica em "Retorno para Estudo"
-        page_obj.click(CSS_SELECTORS['menu_retornoParaEstudo'], timeout=3600000) 
+        page_obj.click(CSS_SELECTORS['menu_retornoParaEstudo'], timeout=3600000)
 
     page_obj.wait_for_load_state("load")
-    
+
     # Seleciona 100 itens por página e aguarda atualização
     page_obj.select_option("select.ui-paginator-rpp-options", value="100")
-    time.sleep(2) 
+    time.sleep(2)
     page_obj.wait_for_load_state("networkidle")  # Aguarda requisições AJAX terminarem
-    wait_primefaces_ajax(page_obj)    
+    wait_primefaces_ajax(page_obj)
 
     return page_obj
 
@@ -695,16 +695,16 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
     """Função principal que baixa documentos dos requerimentos ORCN"""
     try:
         log_info(MENSAGENS_STATUS['iniciando_automacao'])
-        
+
         # Mostra informações do log de downloads se existir
-        
+
         log_downloads = carregar_log_downloads()
         if log_downloads:
             log_info(f"📋 Log de downloads encontrado com {len(log_downloads)} requerimento(s) registrado(s)")
             concluidos = sum(1 for status in log_downloads.values() if status.get('status') == 'completed')
             if concluidos > 0:
                 log_info(f"✅ {concluidos} requerimento(s) já baixado(s) com sucesso")
-        
+
         with sync_playwright() as p:
             browser = p.chromium.launch_persistent_context(
                 PROFILE_DIR,
@@ -713,43 +713,43 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                 args=CHROME_ARGS,
                 accept_downloads=True  # IMPORTANTE: permite downloads
             )
-            
+
             page = browser.new_page()
-            
+
             # Controle de tempo - inicia apenas após o primeiro download
             tempo_primeiro_download = None
-            
+
             # Navega para a lista
             page = abrir_caixa_de_entrada(page,retorno_para_estudo=RETORNO_PARA_ESTUDO)
-            
+
             log_info(SEPARADOR_LINHA)
             log_info("🤖 AUTOMAÇÃO ORCN - DOWNLOAD DE ANEXOS")
             log_info(SEPARADOR_LINHA)
-            
+
             # Seleciona todas as linhas
             if RETORNO_PARA_ESTUDO==False:
-                rows = page.query_selector_all(CSS_SELECTORS['tabela_dados_em_analise'])                
+                rows = page.query_selector_all(CSS_SELECTORS['tabela_dados_em_analise'])
             else:
                 rows = page.query_selector_all(CSS_SELECTORS['tabela_dados'])
             log_info(f"🔎 {len(rows)} linhas encontradas na tabela")
-            
+
             criar_json_dos_novos_requerimentos(rows)
 
             # Cria um dicionário com os dados de cada linha ANTES de iterar
             log_info("📋 Mapeando requerimentos...")
             linhas_dados = []
             todos_requerimentos = []
-            
+
             for i, row in enumerate(reversed(rows), start=1):
                 try:
                     cols = row.query_selector_all("td")
                     dados = [col.inner_text().strip() for col in cols]
                     if (len(cols) < 2):# or (dados[TAB_REQUERIMENTOS['status']] not in STATUS_EM_ANALISE):
                         continue
-                    
+
                     requerimento = cols[1].inner_text().strip()
                     todos_requerimentos.append(requerimento)
-                    
+
                     # Armazena os dados da linha
                     linhas_dados.append({
                         'indice': i,
@@ -760,10 +760,10 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                     log_erro(f"Erro ao ler linha {i}: {str(e)[:50]}")
 
             log_info(f"✅ {len(linhas_dados)} requerimentos mapeados")
-            
+
             # Filtra requerimentos que já foram baixados com sucesso
             requerimentos_pendentes = obter_requerimentos_pendentes(todos_requerimentos)
-            
+
             # Se não há requerimentos pendentes, finaliza
             if not requerimentos_pendentes:
                 limpar_log_downloads_se_completo(todos_requerimentos)
@@ -771,25 +771,25 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                 input()
                 browser.close()
                 return
-            
+
             # Filtra linhas_dados para incluir apenas requerimentos pendentes
             linhas_dados = [linha for linha in linhas_dados if linha['requerimento'] in requerimentos_pendentes]
             log_info(f"⏳ {len(linhas_dados)} requerimento(s) serão processados")
 
             # Processa cada linha dos dados salvos
             requerimentos_processados = []
-            
+
             for linha_info in linhas_dados:
                 i = linha_info['indice']
                 requerimento = linha_info['requerimento']
-                
+
                 log_info(SEPARADOR_LINHA)
                 log_info(f"▶️  Requerimento {i}: {requerimento}")
                 log_info(SEPARADOR_LINHA)
-                
+
                 # Marca o requerimento como em progresso no log
                 marcar_requerimento_em_progresso(requerimento)
-                
+
                 # IMPORTANTE: Recarrega a linha atual usando busca manual
                 row_atual = None
                 try:
@@ -798,8 +798,8 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         linhas_atualizadas = page.query_selector_all(CSS_SELECTORS['tabela_dados_em_analise'])
                     else:
                         linhas_atualizadas = page.query_selector_all(CSS_SELECTORS['tabela_dados'])
-                                    
-                    
+
+
                     # Procura manualmente pela linha com o requerimento
                     for idx, linha in enumerate(linhas_atualizadas):
                         try:
@@ -811,45 +811,45 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                                     break
                         except:
                             continue
-                    
+
                     if not row_atual:
                         log_info(f"⚠️ Requerimento {requerimento} não encontrado na lista atualizada, pulando...")
                         continue
-                        
+
                 except Exception as e:
                     log_erro(f"Erro ao recarregar linhas: {str(e)[:50]}, pulando...")
                     continue
-                
-                # Busca botão "Visualizar em Tela cheia" na linha atual 
+
+                # Busca botão "Visualizar em Tela cheia" na linha atual
                 btn = row_atual.query_selector("button[type='submit'][title='Visualizar em Tela cheia']")
                 if not btn:
                     btn = row_atual.query_selector("button[title*='Tela cheia']")
-                
+
                 if not btn:
                     log_info("⚠️ Botão não encontrado, pulando...")
                     continue
-                
+
                 # Clica no botão
                 if not primefaces_click(page, btn, "Visualizar em Tela cheia"):
                     log_info("⚠️ Não foi possível clicar, pulando...")
                     continue
-                
+
                 # Aguarda carregar
                 try:
                     page.wait_for_load_state("networkidle", timeout=10000)
-                except:
+                except Exception:
                     pass
                 wait_primefaces_ajax(page)
-                
+
                 time.sleep(1)
-                
+
                 iframe_element = page.wait_for_selector("#__frameDetalhe", timeout=10000)
 
                 if iframe_element:
                     detalhes_requerimento = iframe_element.get_attribute("src")
                     if detalhes_requerimento:
                         page.goto(detalhes_requerimento)
-                        
+
                         # Recupera dados do solicitante, fabricante, laboratório e OCD
                         log_info("📊 Coletando dados adicionais do requerimento...")
                         solicitante_id = "formAnalise:output-solicitante-requerimento:output-solicitante-requerimento"
@@ -874,7 +874,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         except Exception as e:
                             log_erro(f"❌ Erro ao coletar dados do solicitante: {str(e)[:50]}")
                             dados_solicitante = {}
-                        
+
                         # Validação crítica dos dados do solicitante
                         from core.utils import validar_dados_criticos
                         validar_dados_criticos(
@@ -882,7 +882,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             nome_requerimento=requerimento,
                             contexto="coleta de dados do solicitante"
                         )
-                        
+
                         fabricante_id = "formAnalise:output-fabricante-requerimento:output-fabricante-requerimento"
                         selector = "#" + fabricante_id.replace(":", "\\:")
                         try:
@@ -905,7 +905,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         except Exception as e:
                             log_erro(f"❌ Erro ao coletar dados do fabricante: {str(e)[:50]}")
                             dados_fabricante = {}
-                        
+
                         # Validação crítica dos dados do fabricante
                         from core.utils import validar_dados_criticos
                         validar_dados_criticos(
@@ -913,7 +913,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             nome_requerimento=requerimento,
                             contexto="coleta de dados do fabricante"
                         )
-                        
+
                         lab_id = "formAnalise:output-laboratorio-requerimento:output-laboratorio-requerimento"
                         selector = "#" + lab_id.replace(":", "\\:")
                         try:
@@ -935,8 +935,8 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             log_info(f"✅ Dados do laboratório coletados: {len(dados_lab)} campo(s)")
                         except Exception as e:
                             log_erro(f"❌ Erro ao coletar dados do laboratório: {str(e)[:50]}")
-                            dados_lab = {}	
-                        
+                            dados_lab = {}
+
                         # Validação crítica dos dados do laboratório
                         from core.utils import validar_dados_criticos
                         validar_dados_criticos(
@@ -944,7 +944,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             nome_requerimento=requerimento,
                             contexto="coleta de dados do laboratório"
                         )
-                        
+
                         labelOCD = page.locator("text=Dados do Certificado")
                         table = labelOCD.locator("xpath=following::table[1]")
 
@@ -959,11 +959,11 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         }
                         """)
 
-                        if len(dados_ocd) > 0:  
+                        if len(dados_ocd) > 0:
                             log_info(f"✅ Dados do OCD coletados: {len(dados_ocd)} campo(s)")
                         else:
                             log_erro(f"❌ Erro ao coletar dados do OCD")
-                        
+
                         # Validação crítica dos dados do OCD
                         from core.utils import validar_dados_criticos
                         validar_dados_criticos(
@@ -971,15 +971,15 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             nome_requerimento=requerimento,
                             contexto="coleta de dados do OCD"
                         )
-                        
+
                         # Salva os dados coletados no JSON do requerimento
-                        json_path = req_para_fullpath(requerimento)                
+                        json_path = req_para_fullpath(requerimento)
                         nome_json = Path(json_path).name
-                        
+
                         # Remove underscore inicial para manter consistência com criação inicial
                         nome_arquivo_json = nome_json[1:] if nome_json.startswith('_') else nome_json
                         caminho_json = os.path.join(json_path, f"{nome_arquivo_json}.json")
-                        
+
                         # Verifica se o JSON existe, se não, cria um básico
                         if not os.path.exists(caminho_json):
                             log_info(f"📝 JSON não encontrado, criando arquivo básico: {nome_arquivo_json}.json")
@@ -996,7 +996,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             except Exception as e:
                                 log_erro(f"❌ Erro ao criar JSON básico: {str(e)[:50]}")
                                 continue
-                        
+
                         # Carrega o JSON existente ou recém-criado
                         try:
                             with open(caminho_json, "r", encoding="utf-8") as f:
@@ -1004,7 +1004,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         except Exception as e:
                             log_erro(f"❌ Erro ao ler JSON: {str(e)[:50]}")
                             continue
-                        
+
                         # Atualiza os dados coletados
                         dados_atualizados = False
                         if dados_ocd != {}:
@@ -1019,7 +1019,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                         if dados_solicitante != '':
                             dados_json["solicitante"] = dados_solicitante
                             dados_atualizados = True
-                    
+
                         # Salva apenas se houve atualizações
                         if dados_atualizados: #teogenes
                             try:
@@ -1030,32 +1030,32 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                                 log_erro(f"❌ Erro ao salvar JSON: {str(e)[:50]}")
                         else:
                             log_info("ℹ️ Nenhum dado adicional coletado para salvar")
-                        
+
                         eh_rad_restrita = testar_radiacao_restrita(dados_json["requerimento"].get("tipo_equipamento", ""))
                         preencher_minuta(page,rad_restrita=eh_rad_restrita)
 
                         # Navega para anexos
                         anexos_btn = page.get_by_role("button", name=BOTOES['anexos'])
-                        
+
                         try:
-                            if anexos_btn:                        
+                            if anexos_btn:
                                 anexos_btn.click(no_wait_after=True)
                                 # Aguarda um seletor específico da nova "tela" ou da área que muda
                                 page.wait_for_selector(".ui-blockui", state="detached", timeout=15000)
                                 log_info("🔄 Buscando anexos...")
                             else:
                                 log_info("⚠️ Botão 'Anexos' não encontrado.")
-                            
+
                             wait_primefaces_ajax(page)
                             log_info("✅ Página de Anexos carregada")
-                            
+
                             # BAIXA OS PDFs com retry inteligente
                             pdfs_baixados, tempo_primeiro_download, downloads_sem_erro = baixar_pdfs(
-                                page, 
-                                requerimento, 
+                                page,
+                                requerimento,
                                 tempo_primeiro_download
                             )
-                            
+
                             # Marca o requerimento como concluído no log
                             if downloads_sem_erro:
                                 marcar_requerimento_concluido(requerimento, pdfs_baixados)
@@ -1067,7 +1067,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             else:
                                 marcar_requerimento_com_erro(requerimento, "Falhas durante o processamento dos anexos")
                                 log_info(f"⚠️ Requerimento {requerimento} marcado com erro por falhas no processamento dos anexos")
-                            
+
                         except Exception as e:
                             erro_msg = f"Erro ao acessar anexos: {str(e)}"
                             log_erro(erro_msg)
@@ -1080,18 +1080,18 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
 
                 # Volta para a lista
                 page = abrir_caixa_de_entrada(page,retorno_para_estudo=RETORNO_PARA_ESTUDO)
-            
+
             log_info(SEPARADOR_LINHA)
             log_info("✅ PROCESSAMENTO CONCLUÍDO!")
             log_info(SEPARADOR_LINHA)
-            
+
             # Verifica se todos os requerimentos foram processados com sucesso e limpa o log
             limpar_log_downloads_se_completo(requerimentos_processados)
-            
+
             log_info("Pressione ENTER para encerrar...")
             input()
             browser.close()
-        
+
     except Exception as e:
         log_erro_critico(f"Erro crítico durante download de documentos: {str(e)}")
         raise

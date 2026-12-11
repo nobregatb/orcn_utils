@@ -310,7 +310,7 @@ TIPOS_DOCUMENTOS = {
     },
     'ract': {
         'nome': 'Relatório de Avaliação da Conformidade',
-        'nome_curto': 'RACT', 
+        'nome_curto': 'RACT',
         'padroes': ['relatorio', 'avaliacao', 'conformidade', 'ract'],
         'botao_pdf': 'Relatório de Avaliação da Conformidade - RACT'
     },
@@ -363,7 +363,7 @@ def _gerar_botoes_pdf():
     for tipo_info in TIPOS_DOCUMENTOS.values():
         if tipo_info['botao_pdf'] not in botoes:
             botoes.append(tipo_info['botao_pdf'])
-    
+
     # Adicionar botões específicos que não estão em tipos de documento
     botoes_especiais = ["Selo ANATEL", "Fotos internas"]
     for botao in botoes_especiais:
@@ -573,7 +573,7 @@ PALAVRAS_CHAVE_MANUAL = {
     #"epon": {"normas": []},
     #"xpon": {"normas": []},
     #"satélite": {"normas": []},
-    #"satellite": {"normas": []} 
+    #"satellite": {"normas": []}
     "Ensaio de SAR não aplicável: o equipamento não é terminal portátil": {"normas": ["ato17865"], "efeito": "desobriga", "ignorar_espacos": True},
     "Ensaio de SAR não aplicável: o equipamento possui potência média emitida em um tempo médio de 6 (seis) minutos igual ou inferior a 20 mW e o pico de potência emitida é menor que 20 W": {"normas": ["ato17865"], "efeito": "desobriga", "ignorar_espacos": True},
     "Ensaio de SAR não aplicável: equipamento utilizado a mais de 20 cm do corpo do usuário": {"normas": ["ato17865"], "efeito": "desobriga", "ignorar_espacos": True},

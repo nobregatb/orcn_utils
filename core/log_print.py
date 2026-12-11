@@ -1,3 +1,10 @@
+"""
+Sistema de logging centralizado do projeto.
+
+Este módulo fornece funções de logging que encapsulam print().
+O uso direto de print() aqui é apropriado pois este é o sistema de logging central.
+Todos os outros módulos devem usar log_info() e log_erro() em vez de print().
+"""
 import sys
 
 
@@ -11,7 +18,7 @@ def _imprimir(mensagem):
 
 def log_info(mensagem):
     _imprimir(mensagem)
-    
+
 def log_erro(e):
     _imprimir(f"[Erro] {e}")
 

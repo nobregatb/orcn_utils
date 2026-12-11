@@ -237,10 +237,10 @@ class GerenciadorReaproveitamentoHomologacao:
     def extrair_num_req_do_json(caminho_json: str) -> Optional[str]:
         """
         Extrai o número de requerimento do arquivo JSON.
-        
+
         Args:
             caminho_json: Caminho absoluto do arquivo JSON
-            
+
         Returns:
             str com num_req (ex: ABCDE/FG) ou None em caso de erro
         """
@@ -258,10 +258,10 @@ class GerenciadorReaproveitamentoHomologacao:
     def extrair_cod_homologacao_do_json(caminho_json: str) -> Optional[str]:
         """
         Extrai o código de homologação do arquivo JSON.
-        
+
         Args:
             caminho_json: Caminho absoluto do arquivo JSON
-            
+
         Returns:
             str com cod_homologacao (ex: ABCDE-FG-HIJLM) ou None em caso de erro
         """
@@ -280,40 +280,40 @@ class GerenciadorReaproveitamentoHomologacao:
         """
         Verifica se num_req contém os dígitos iniciais de cod_homologacao.
         Ex: num_req='ABCDE/FG' corresponde a cod_homologacao='ABCDE-FG-HIJLM'
-        
+
         Args:
             num_req: Número do requerimento (ex: ABCDE/FG)
             cod_homologacao: Código de homologação (ex: ABCDE-FG-HIJLM)
-            
+
         Returns:
             True se correspondem, False caso contrário
         """
         if not num_req or not cod_homologacao:
             return False
-        
+
         # Remove espaços
         num_req = num_req.strip()
         cod_homologacao = cod_homologacao.strip()
-        
+
         # Substitui / por - para comparação
         num_req_normalizado = num_req.replace("/", "-").upper()
         cod_hom_inicio = cod_homologacao.upper()[:len(num_req_normalizado)]
-        
+
         return num_req_normalizado == cod_hom_inicio
 
     @staticmethod
     def listar_arquivos_reaproveitamento(pasta_requerimento: str) -> List[str]:
         """
         Lista arquivos de reaproveitamento de homologação na pasta.
-        
+
         Args:
             pasta_requerimento: Caminho da pasta do requerimento
-            
+
         Returns:
             Lista com caminhos absolutos dos arquivos encontrados
         """
         arquivos_reaproveitamento = []
-        
+
         try:
             for arquivo in Path(pasta_requerimento).glob("*"):
                 if arquivo.is_file():
@@ -322,7 +322,7 @@ class GerenciadorReaproveitamentoHomologacao:
                         arquivos_reaproveitamento.append(str(arquivo))
         except Exception as e:
             log_erro(f"Erro ao listar arquivos em {pasta_requerimento}: {e}")
-        
+
         return arquivos_reaproveitamento
 
     @staticmethod
@@ -330,16 +330,16 @@ class GerenciadorReaproveitamentoHomologacao:
         """
         Extrai números de homologação de um arquivo PDF.
         Tenta extrair texto diretamente; se falhar, usa OCR.
-        
+
         Args:
             caminho_pdf: Caminho absoluto do arquivo PDF
-            
+
         Returns:
             Lista de números únicos encontrados (formato XXXXX-XX-XXXXX)
         """
         numeros = set()
         texto_completo = ""
-        
+
         # Tenta extrair com PyMuPDF
         if PYMUPDF_DISPONIVEL:
             try:
@@ -349,7 +349,7 @@ class GerenciadorReaproveitamentoHomologacao:
                 pdf.close()
             except Exception as e:
                 log_info(f"Falha ao extrair com PyMuPDF: {e}")
-        
+
         # Se PyMuPDF falhar ou não estiver disponível, tenta OCR
         if not texto_completo:
             log_info(f"Tentando OCR para extrair números de {Path(caminho_pdf).name}...")
@@ -357,12 +357,12 @@ class GerenciadorReaproveitamentoHomologacao:
             if not texto_completo:
                 log_erro(f"Não foi possível extrair texto de {caminho_pdf}")
                 return []
-        
+
         # Extrai todos os números no padrão XXXXX-XX-XXXXX
         matches = re.findall(GerenciadorReaproveitamentoHomologacao.PADRAO_HOMOLOGACAO, texto_completo)
         for match in matches:
             numeros.add(match.upper())
-        
+
         return list(numeros)
 
     @staticmethod
@@ -372,36 +372,36 @@ class GerenciadorReaproveitamentoHomologacao:
     ) -> Optional[str]:
         """
         Busca um novo número de homologação nos arquivos de reaproveitamento.
-        
+
         Args:
             pasta_requerimento: Caminho da pasta do requerimento
             cod_homologacao_atual: Código de homologação atual (para exclusão)
-            
+
         Returns:
             str com o novo número de homologação se encontrado exatamente um, None caso contrário
         """
         arquivos = GerenciadorReaproveitamentoHomologacao.listar_arquivos_reaproveitamento(
             pasta_requerimento
         )
-        
+
         if not arquivos:
             log_info("ℹ️ Nenhum arquivo de reaproveitamento encontrado.")
             return None
-        
+
         log_info(f"📄 Encontrado(s) {len(arquivos)} arquivo(s) de reaproveitamento.")
-        
+
         # Coleta todos os números de todos os arquivos
         todos_os_numeros = set()
-        
+
         for arquivo in arquivos:
             numeros = GerenciadorReaproveitamentoHomologacao.extrair_numeros_homologacao_de_arquivo(arquivo)
             if numeros:
                 log_info(f"  - {Path(arquivo).name}: {', '.join(numeros)}")
                 todos_os_numeros.update(numeros)
-        
+
         # Remove o número atual da lista
         todos_os_numeros.discard(cod_homologacao_atual.upper())
-        
+
         if len(todos_os_numeros) == 0:
             log_info("ℹ️ Nenhum novo número de homologação encontrado (além do atual).")
             return None
@@ -412,7 +412,7 @@ class GerenciadorReaproveitamentoHomologacao:
                 "Nenhum será processado (esperava-se apenas um)."
             )
             return None
-        
+
         novo_numero = list(todos_os_numeros)[0]
         log_info(f"✅ Encontrado 1 novo número de homologação: {novo_numero}")
         return novo_numero
@@ -425,7 +425,7 @@ class GerenciadorReaproveitamentoHomologacao:
     ) -> bool:
         """
         Realiza os passos de alteração de número de homologação no Certifica.
-        
+
         Steps:
         5.1. Abrir a "Caixa Geral" na página inicial do certifica.
         5.2. Na página aberta, clicar no botão "Filtrar".
@@ -434,27 +434,27 @@ class GerenciadorReaproveitamentoHomologacao:
         5.5. Aparecerá uma tabela abaixo desse botão, com um link em cada célula.
         5.6. Clique no valor do elemento da coluna "N° do Requerimento".
         5.7. Na janela que será aberta, aba Fabricante, clique no botão "Alterar Número de Homologação".
-        5.8. Abaixo desse botão, aparecerá um campo "Número de Homologação". Preencha com o valor 
+        5.8. Abaixo desse botão, aparecerá um campo "Número de Homologação". Preencha com o valor
              encontrado no item 5 e clique no botão "Confirma".
-        
+
         Args:
             page: Página Playwright do Certifica
             num_req: Número do requerimento (ex: 25/06969)
             novo_numero_homologacao: Novo número de homologação (ex: ABCDE-FG-HIJLM)
-            
+
         Returns:
             True se a alteração foi bem-sucedida, False caso contrário
         """
         try:
             log_info("🔄 Iniciando processo de alteração de homologação no Certifica...")
-            
+
             # 5.1. Abrir a "Caixa Geral" na página inicial
             log_info("5.1 Navegando para Caixa Geral...")
             # Volta para a página inicial do Certifica
             page.goto("https://appsnet/Certifica/", timeout=CERTIFICA_TIMEOUT_PAGINA)
             page.wait_for_load_state("load")
             page.wait_for_load_state("networkidle")
-            
+
             # Localiza e clica no link da Caixa Geral
             caixa_geral_link = page.locator("a:has-text('Caixa Geral')").first
             caixa_geral_link.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
@@ -462,19 +462,19 @@ class GerenciadorReaproveitamentoHomologacao:
             page.wait_for_load_state("load")
             page.wait_for_load_state("networkidle")
             log_info("✅ Caixa Geral aberta")
-            
+
             # 5.2. Clicar no botão "Filtrar"
             log_info("5.2 Clicando em 'Filtrar'...")
             botao_filtrar = page.locator("button:has-text('Filtrar'), input[value='Filtrar']").first
             botao_filtrar.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
             botao_filtrar.click()
             log_info("✅ Painel de filtro aberto")
-            
+
             # 5.3. Preencher o campo "Número do Requerimento"
             log_info(f"5.3 Preenchendo campo 'Número do Requerimento' com '{num_req}'...")
             preencher_numero_requerimento_filtro(page, num_req)
             log_info(f"✅ Campo validado com o valor '{num_req}'")
-            
+
             # 5.4. Clicar no botão "Pesquisar"
             log_info("5.4 Clicando em 'Pesquisar'...")
             botao_pesquisar = page.locator(
@@ -483,7 +483,7 @@ class GerenciadorReaproveitamentoHomologacao:
             botao_pesquisar.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
             botao_pesquisar.click()
             log_info("✅ Pesquisa executada")
-            
+
             # 5.5-5.6. Localizar e clicar no link do requerimento na tabela
             log_info(f"5.5-5.6 Procurando link do requerimento '{num_req}' na tabela...")
             link_requerimento = localizar_link_requerimento_na_tabela(page, num_req)
@@ -491,10 +491,10 @@ class GerenciadorReaproveitamentoHomologacao:
             page.wait_for_load_state("load")
             page.wait_for_load_state("networkidle")
             log_info(f"✅ Requerimento '{num_req}' aberto")
-            
+
             # 5.7. Na aba Fabricante, clicar em "Alterar Número de Homologação"
             log_info("5.7 Localizando botão 'Alterar Número de Homologação' na aba Fabricante...")
-            
+
             aba_fabricante = page.get_by_role("tab", name="Fabricante", exact=True)
             aba_fabricante.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
             if aba_fabricante.get_attribute("aria-selected") != "true":
@@ -502,18 +502,18 @@ class GerenciadorReaproveitamentoHomologacao:
                 page.wait_for_load_state("networkidle", timeout=CERTIFICA_TIMEOUT_CAMPO_FILTRO_MS)
             abrir_alteracao_homologacao(page)
             log_info("✅ Formulário de alteração de homologação aberto.")
-            
+
             # 5.8. Preencher campo de Número de Homologação e clicar em Confirmar
             log_info(f"5.8 Preenchendo campo com novo número: {novo_numero_homologacao}...")
             preencher_numero_homologacao(page, novo_numero_homologacao)
             log_info(f"✅ Campo preenchido com {novo_numero_homologacao}")
-            
+
             log_info("5.8 Clicando em 'Confirma' no formulário de homologação...")
             confirmar_alteracao_homologacao(page)
             log_info("✅ Número de homologação alterado com sucesso!")
-            
+
             return True
-            
+
         except Exception as e:
             log_erro(f"❌ Falha ao alterar número de homologação: {e}")
             return False
@@ -526,59 +526,59 @@ def processar_reaproveitamento_homologacao_apos_download(
 ) -> bool:
     """
     Processa a automação de reaproveitamento de homologação após download dos anexos.
-    
+
     Fluxo:
     1. Verifica se num_req corresponde ao início de cod_homologacao
     2. Se SIM, busca arquivos de reaproveitamento
     3. Extrai números de homologação alternativos
     4. Se encontrar exatamente um, altera automaticamente no Certifica
-    
+
     Args:
         pasta_requerimento: Caminho da pasta do requerimento
         caminho_json_requerimento: Caminho do arquivo JSON do requerimento
         page: Página Playwright (para interagir com o Certifica)
-        
+
     Returns:
         True se processado com sucesso, False caso contrário
     """
     try:
         gerenciador = GerenciadorReaproveitamentoHomologacao()
-        
+
         log_info("\n" + "="*70)
         log_info("🔍 Verificando necessidade de reaproveitamento de homologação...")
         log_info("="*70)
-        
+
         # Passo 1: Verificar correspondência num_req <-> cod_homologacao
         num_req = gerenciador.extrair_num_req_do_json(caminho_json_requerimento)
         cod_homologacao = gerenciador.extrair_cod_homologacao_do_json(caminho_json_requerimento)
-        
+
         if not num_req or not cod_homologacao:
             log_info("ℹ️ Dados incompletos no JSON. Pulando verificação de reaproveitamento.")
             return False
-        
+
         log_info(f"📋 Nº Requerimento: {num_req}")
         log_info(f"📋 Código Homologação: {cod_homologacao}")
-        
+
         if not gerenciador.num_req_corresponde_cod_homologacao(num_req, cod_homologacao):
             log_info("ℹ️ Nº Requerimento NÃO corresponde ao código de homologação. Nenhuma ação necessária.")
             return False
-        
+
         log_info("✅ Nº Requerimento corresponde ao código de homologação. Continuando...")
-        
+
         # Passo 2: Buscar novo número de homologação
         novo_numero = gerenciador.buscar_novo_numero_homologacao(pasta_requerimento, cod_homologacao)
-        
+
         if not novo_numero:
             log_info("ℹ️ Nenhum novo número de homologação encontrado ou múltiplos encontrados.")
             return False
-        
+
         # Passo 3: Alterar no Certifica
         log_info(f"\n🚀 Alterando número de homologação no Certifica...")
         log_info(f"   De: {cod_homologacao}")
         log_info(f"   Para: {novo_numero}")
-        
+
         sucesso = gerenciador.alterar_numero_homologacao_no_certifica(page, num_req, novo_numero)
-        
+
         if not sucesso:
             log_info("❌ Falha ao processar reaproveitamento de homologação.")
             return False
@@ -591,7 +591,7 @@ def processar_reaproveitamento_homologacao_apos_download(
 
         log_info("✅ Reaproveitamento de homologação processado com SUCESSO!")
         return True
-            
+
     except Exception as e:
         log_erro(f"Erro geral ao processar reaproveitamento: {e}")
         return False

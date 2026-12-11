@@ -346,7 +346,7 @@ class GerenciadorReaproveitamentoHomologacao:
             try:
                 pdf = fitz.open(caminho_pdf)
                 for pagina in pdf:
-                    texto_completo += pagina.get_text()
+                    texto_completo += str(pagina.get_text())
                 pdf.close()
             except Exception as e:
                 log_info(f"Falha ao extrair com PyMuPDF: {e}")

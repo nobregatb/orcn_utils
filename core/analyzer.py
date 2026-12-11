@@ -2825,8 +2825,17 @@ class AnalisadorRequerimentos:
     def _coletar_normas_revogadas(
         self,
         normas_verificadas_por_tipo: Dict[str, Set[str]]
-    ) -> List[str]:
-        """Retorna nomes únicos de normas revogadas citadas no RACT ou no CCT."""
+    ) -> Dict[str, Tuple[str, Set[str]]]:
+        """
+        Retorna dict de normas revogadas com informações de onde foram encontradas.
+        
+        A exigência é criada APENAS se a norma revogada estiver no CCT.
+        Se estiver em ambos (RACT e CCT), a exigência deve mencionar ambos.
+        
+        Returns:
+            Dict[norma_id -> (nome_norma, tipos_documentos)]
+            Exemplo: {'ato950': ('Ato nº 950...', {'cct', 'ract'})}
+        """
         normas_revogadas = {}
         for tipo_documento in (TIPO_RACT, TIPO_CCT):
             normas_tipo = normas_verificadas_por_tipo.get(tipo_documento.upper(), set())
@@ -2841,9 +2850,11 @@ class AnalisadorRequerimentos:
                     and nome_norma
                     and not nome_norma.casefold().startswith("norma (")
                 ):
-                    normas_revogadas[norma_id] = nome_norma
+                    if norma_id not in normas_revogadas:
+                        normas_revogadas[norma_id] = (nome_norma, set())
+                    normas_revogadas[norma_id][1].add(tipo_documento.lower())
 
-        return sorted(normas_revogadas.values(), key=str.casefold)
+        return normas_revogadas
 
     def _coletar_palavras_chave_consolidadas(self, req_dados: Dict) -> Tuple[Dict[str, int], List[str]]:
         """
@@ -3121,7 +3132,7 @@ class AnalisadorRequerimentos:
         caracteristicas_nao_conformes: List[Dict[str, str]],
         modelos_nao_encontrados: Optional[List[str]] = None,
         exigencias_assinatura: Optional[List[str]] = None,
-        normas_revogadas: Optional[List[str]] = None,
+        normas_revogadas: Optional[Dict[str, Tuple[str, Set[str]]]] = None,
         cct_desobriga_sar: bool = False,
         exigir_correcao_fotos_externas: bool = False,
         cct_contem_frase_nao_varejo: bool = False,
@@ -3141,7 +3152,7 @@ class AnalisadorRequerimentos:
         if exigencias_validacao_normativos is None:
             exigencias_validacao_normativos = []
         if normas_revogadas is None:
-            normas_revogadas = []
+            normas_revogadas = {}
         if campos_certificado_nao_encontrados is None:
             campos_certificado_nao_encontrados = []
         if campos_eirp_sem_medicao is None:
@@ -3324,8 +3335,18 @@ class AnalisadorRequerimentos:
                 )
             for exigencia_normativo in exigencias_validacao_normativos:
                 secao_latex += f"    \\item {escapar_latex(exigencia_normativo)}\n"
-            for nome_norma in normas_revogadas:
-                secao_latex += f"    \\item {escapar_latex(nome_norma)}\n"
+            # Incluir normas revogadas apenas se estiverem no CCT
+            # Se estiverem em ambos (RACT e CCT), mencionar ambos
+            for norma_id, (nome_norma, tipos_documentos) in normas_revogadas.items():
+                if TIPO_CCT in tipos_documentos:
+                    # Norma revogada está no CCT (e possivelmente no RACT também)
+                    if len(tipos_documentos) > 1:
+                        # Está em ambos - mencionar ambos
+                        mensagem = f"{nome_norma} (citada no RACT e no CCT)"
+                    else:
+                        # Está apenas no CCT
+                        mensagem = nome_norma
+                    secao_latex += f"    \\item {escapar_latex(mensagem)}\n"
             if normas_obrigatorias_nao_citadas_ract:
                 secao_latex += (
                     "    \\item Registrar explicitamente no RACT a avaliação da conformidade, "

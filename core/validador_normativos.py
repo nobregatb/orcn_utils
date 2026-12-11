@@ -144,7 +144,7 @@ def _extrair_normativos_do_texto(texto: str) -> List[Tuple[str, str, str, int]]:
     return normativos
 
 
-def _verificar_data_apos_normativo(texto: str, posicao_normativo: int, numero_normativo: str, texto_normativo: str = None) -> bool:
+def _verificar_data_apos_normativo(texto: str, posicao_normativo: int, numero_normativo: str, texto_normativo: Optional[str] = None) -> bool:
     """
     Verifica se há uma referência de data imediatamente após o normativo na posição indicada.
 

@@ -3165,6 +3165,13 @@ class AnalisadorRequerimentos:
             exigencias_assinatura = []
         if exigencias_validacao_normativos is None:
             exigencias_validacao_normativos = []
+        exigencias_validacao_normativos = [
+            exigencia
+            for exigencia in exigencias_validacao_normativos
+            if not exigencia.startswith(
+                "Adequar as citações aos documentos normativos nesse documento"
+            )
+        ]
         if normas_revogadas is None:
             normas_revogadas = {}
         if campos_certificado_nao_encontrados is None:

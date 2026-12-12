@@ -445,6 +445,46 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
         )
         self.assertIn("\\item Norma A - Descrição A", secao)
 
+    def test_relatorio_omite_exigencia_de_adequacao_de_citacoes(self):
+        prefixo_exigencia = (
+            "Adequar as citações aos documentos normativos nesse documento"
+        )
+        secao_sem_outras_exigencias = (
+            AnalisadorRequerimentos._construir_secao_exigencias(
+                dados_requerimento={},
+                cct_contem_ipv6=False,
+                cct_contem_produto_nao_acabado=False,
+                cct_contem_palavra_vinculado=False,
+                caracteristicas_nao_conformes=[],
+                cct_desobriga_sar=True,
+                exigencias_validacao_normativos=[
+                    f"{prefixo_exigencia}. Detalhes da validação."
+                ],
+            )
+        )
+        secao_com_outra_exigencia = (
+            AnalisadorRequerimentos._construir_secao_exigencias(
+                dados_requerimento={},
+                cct_contem_ipv6=False,
+                cct_contem_produto_nao_acabado=False,
+                cct_contem_palavra_vinculado=False,
+                caracteristicas_nao_conformes=[],
+                cct_desobriga_sar=True,
+                exigencias_validacao_normativos=[
+                    f"{prefixo_exigencia}. Detalhes da validação.",
+                    "Outra exigência de normativos.",
+                ],
+            )
+        )
+
+        self.assertNotIn(prefixo_exigencia, secao_sem_outras_exigencias)
+        self.assertIn(r"\color{blue}", secao_sem_outras_exigencias)
+        self.assertNotIn(prefixo_exigencia, secao_com_outra_exigencia)
+        self.assertIn(
+            "\\item Outra exigência de normativos.",
+            secao_com_outra_exigencia,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

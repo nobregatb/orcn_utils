@@ -3357,16 +3357,27 @@ class AnalisadorRequerimentos:
             for exigencia_normativo in exigencias_validacao_normativos:
                 secao_latex += f"    \\item {escapar_latex(exigencia_normativo)}\n"
             # Incluir normas revogadas apenas se estiverem no CCT
-            # Se estiverem em ambos (RACT e CCT), mencionar ambos
-            for norma_id, (nome_norma, tipos_documentos) in normas_revogadas.items():
+            # A exigência deve identificar que a norma foi citada no documento.
+            for nome_norma, tipos_documentos in normas_revogadas.values():
                 if TIPO_CCT in tipos_documentos:
-                    # Norma revogada está no CCT (e possivelmente no RACT também)
-                    if len(tipos_documentos) > 1:
-                        # Está em ambos - mencionar ambos
-                        mensagem = f"{nome_norma} (citada no RACT e no CCT)"
-                    else:
-                        # Está apenas no CCT
-                        mensagem = nome_norma
+                    mensagem = nome_norma
+                    if not re.search(
+                        r"\bcitad[oa]\s+nesse documento\b",
+                        mensagem,
+                        re.IGNORECASE,
+                    ):
+                        genero_citacao = (
+                            "citado"
+                            if re.search(r"\bAto\b", mensagem, re.IGNORECASE)
+                            else "citada"
+                        )
+                        mensagem = re.sub(
+                            r"\s*,?\s*(foi\s+revogad[oa])",
+                            f", {genero_citacao} nesse documento, \\1",
+                            mensagem,
+                            count=1,
+                            flags=re.IGNORECASE,
+                        )
                     secao_latex += f"    \\item {escapar_latex(mensagem)}\n"
             if normas_obrigatorias_nao_citadas_ract:
                 secao_latex += (

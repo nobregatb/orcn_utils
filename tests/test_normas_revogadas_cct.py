@@ -85,7 +85,10 @@ class NormasRevogadasTest(unittest.TestCase):
     def test_secao_exigencias_inclui_norma_do_cct(self):
         """Seção de exigências deve incluir norma revogada do CCT."""
         normas_revogadas = {
-            "ato950": ("Ato nº 950", {TIPO_CCT.lower()})
+            "ato950": (
+                "Ato nº 950 foi revogado pelo Ato nº 17087",
+                {TIPO_CCT.lower()},
+            )
         }
         
         secao = AnalisadorRequerimentos._construir_secao_exigencias(
@@ -99,7 +102,7 @@ class NormasRevogadasTest(unittest.TestCase):
         )
         
         # A seção deve incluir o nome da norma
-        self.assertIn("Ato nº 950", secao)
+        self.assertIn("Ato nº 950, citado nesse documento", secao)
     
     def test_secao_exigencias_nao_inclui_norma_apenas_do_ract(self):
         """Seção de exigências NÃO deve incluir norma revogada apenas do RACT."""
@@ -121,9 +124,12 @@ class NormasRevogadasTest(unittest.TestCase):
         self.assertNotIn("Ato nº 950", secao)
     
     def test_secao_exigencias_menciona_ambos_documentos(self):
-        """Seção de exigências deve mencionar ambos os documentos quando aplicável."""
+        """A redação deve ser a mesma mesmo quando a norma consta em ambos."""
         normas_revogadas = {
-            "ato950": ("Ato nº 950", {TIPO_RACT.lower(), TIPO_CCT.lower()})
+            "ato950": (
+                "Ato nº 950 foi revogado pelo Ato nº 17087",
+                {TIPO_RACT.lower(), TIPO_CCT.lower()},
+            )
         }
         
         secao = AnalisadorRequerimentos._construir_secao_exigencias(
@@ -136,9 +142,70 @@ class NormasRevogadasTest(unittest.TestCase):
             cct_desobriga_sar=True,
         )
         
-        # A seção deve incluir o nome da norma E mencionar ambos
-        self.assertIn("Ato nº 950", secao)
-        self.assertIn("citada no RACT e no CCT", secao)
+        # A exigência identifica a citação no documento, sem listar RACT e CCT.
+        self.assertIn("Ato nº 950, citado nesse documento", secao)
+        self.assertNotIn("citada no RACT e no CCT", secao)
+
+    def test_secao_exigencias_usa_redacao_generica_para_normas_revogadas(self):
+        """As normas revogadas no CCT usam a redação correspondente ao seu gênero."""
+        normas_revogadas = {
+            "resolucao558": (
+                "Resolução nº 558, de 20 de dezembro de 2010, foi revogada pela "
+                "Resolução nº 757, de 08 de novembro de 2022",
+                {TIPO_RACT.lower(), TIPO_CCT.lower()},
+            ),
+            "resolucao688": (
+                "Resolução nº 688, de 07 de novembro de 2017, foi revogada pela "
+                "Resolução nº 759, de 19 de janeiro de 2023",
+                {TIPO_RACT.lower(), TIPO_CCT.lower()},
+            ),
+            "resolucao628": (
+                "Resolução nº 628, de 6 de dezembro de 2013, foi revogada pela "
+                "Resolução Anatel nº 772, de 16 de janeiro de 2025",
+                {TIPO_RACT.lower(), TIPO_CCT.lower()},
+            ),
+            "ato950": (
+                "Ato nº 950 foi revogado pelo Ato nº 17087",
+                {TIPO_CCT.lower()},
+            ),
+            "resolucao242": (
+                "A Resolução nº 242, citada nesse documento, foi revogada pela "
+                "Resolução nº 715, de 23 de outubro de 2019.",
+                {TIPO_CCT.lower()},
+            ),
+        }
+
+        secao = AnalisadorRequerimentos._construir_secao_exigencias(
+            dados_requerimento={},
+            cct_contem_ipv6=False,
+            cct_contem_produto_nao_acabado=False,
+            cct_contem_palavra_vinculado=False,
+            caracteristicas_nao_conformes=[],
+            normas_revogadas=normas_revogadas,
+            cct_desobriga_sar=True,
+        )
+
+        self.assertIn(
+            "Resolução nº 558, de 20 de dezembro de 2010, citada nesse documento, "
+            "foi revogada",
+            secao,
+        )
+        self.assertIn(
+            "Resolução nº 688, de 07 de novembro de 2017, citada nesse documento, "
+            "foi revogada",
+            secao,
+        )
+        self.assertIn(
+            "Resolução nº 628, de 6 de dezembro de 2013, citada nesse documento, "
+            "foi revogada",
+            secao,
+        )
+        self.assertIn("Ato nº 950, citado nesse documento, foi revogado", secao)
+        self.assertEqual(
+            secao.count("A Resolução nº 242, citada nesse documento, foi revogada"),
+            1,
+        )
+        self.assertNotIn("citada no RACT e no CCT", secao)
 
 
 if __name__ == "__main__":

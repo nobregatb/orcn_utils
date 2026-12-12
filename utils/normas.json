@@ -947,8 +947,16 @@
       "status": "revogada"
     },
     {
+      "id": "resolucao628",
+      "nome": "Resolução nº 628, de 6 de dezembro de 2013, foi revogada pela Resolução Anatel nº 772, de 16 de janeiro de 2025",
+      "descricao": "Regulamento sobre Condições de Uso de Radiofrequências, na Faixa de 450 MHz a 470 MHz",
+      "url": "https://informacoes.anatel.gov.br/legislacao/resolucoes/2013/668-resolucao-628",
+      "entidade": "Anatel",
+      "status": "revogada"
+    },
+    {
       "id": "resolucao647",
-      "nome": "A Resolução nº 647, citada nesse documento, foi revogada pela Revogada pela Resolução Anatel nº 777, de 28 de abril de 2025",
+      "nome": "A Resolução nº 647, citada nesse documento, foi revogada  pela Resolução Anatel nº 777, de 28 de abril de 2025",
       "descricao": "Norma de adaptação dos instrumentos de permissão e de autorização do Serviço Móvel Especializado (SME) para o Serviço Móvel Pessoal (SMP), Serviço Limitado Privado (SLP) ou Serviço Limitado Especializado (SLE)",
       "url": "https://informacoes.anatel.gov.br/legislacao/resolucoes/2015/787-resolucao-647",
       "entidade": "Anatel",

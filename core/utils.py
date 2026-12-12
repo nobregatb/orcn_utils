@@ -870,6 +870,52 @@ def processar_requerimentos_excel(num_req: str) -> None:
         log_info(f"Erro ao processar planilha: {e}")
 
 
+def atualizar_status_requerimentos_excel(status_por_requerimento: Dict[str, str]) -> None:
+    """Atualiza a coluna J das linhas de hoje com a situação de cada requerimento."""
+    if not status_por_requerimento:
+        return
+
+    wb = load_workbook(EXCEL_PATH)
+    try:
+        ws = wb[EXCEL_SHEET_NAME]
+        hoje = datetime.now().date()
+        atualizados = 0
+        situacoes_normalizadas = {}
+        for numero, status in status_por_requerimento.items():
+            numero = _normalizar_valor_excel(numero)
+            if "/" in numero:
+                numero, ano = numero.split("/", 1)
+                numero = f"{ano}.{numero}"
+            situacoes_normalizadas[numero] = status
+
+        for linha in range(2, ws.max_row + 1):
+            numero_requerimento = _normalizar_valor_excel(
+                ws.cell(row=linha, column=TAB_REQUERIMENTOS['num_req'] + 1).value
+            )
+            if "/" in numero_requerimento:
+                numero, ano = numero_requerimento.split("/", 1)
+                numero_requerimento = f"{ano}.{numero}"
+            status = situacoes_normalizadas.get(numero_requerimento)
+            data_processamento = _normalizar_data_excel(
+                ws.cell(row=linha, column=TAB_REQUERIMENTOS['data'] + 1).value
+            )
+            if status is not None and data_processamento == hoje:
+                ws.cell(
+                    row=linha,
+                    column=TAB_REQUERIMENTOS['status'] + 1,
+                    value=status,
+                )
+                atualizados += 1
+
+        if atualizados:
+            wb.save(EXCEL_PATH)
+            log_info(f"Situação atualizada na planilha para {atualizados} linha(s).")
+        else:
+            log_erro("Nenhuma linha de hoje correspondente foi encontrada na planilha.")
+    finally:
+        wb.close()
+
+
 def _converter_para_excel(valor: Any) -> Any:
     """
     Converte valores para formatos compatíveis com Excel.

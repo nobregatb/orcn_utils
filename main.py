@@ -1,6 +1,6 @@
 from core.downloader import baixar_documentos
 from core.downloader_certifica import baixar_documentos_certifica
-from core.analyzer import analisar_requerimento
+from core.analyzer import AnalisadorRequerimentos, analisar_requerimento
 from core.reporter import gerar_relatorio_pgd
 from core.menu import exibir_menu
 from core.log_print import log_info, log_erro, log_erro_critico
@@ -207,6 +207,21 @@ def main():
                 analisar_requerimento()
                 print("\n" + SEPARADOR_MENOR)
                 print("Pressione ENTER para voltar ao menu...")
+                input()
+
+            elif opcao == OPCOES_MENU['auto']:
+                log_info("Iniciando modo Auto para requerimentos do Certifica...")
+                analisador = AnalisadorRequerimentos()
+                baixar_documentos_certifica(
+                    lambda: "3",
+                    lambda: "T",
+                    lambda requerimentos: None,
+                    analisador.analisar_requerimento_auto,
+                    aguardar_enter=False,
+                )
+                analisador.finalizar_analise_auto()
+                log_info("\n" + SEPARADOR_MENOR)
+                log_info("Pressione ENTER para voltar ao menu...")
                 input()
 
             elif opcao == OPCOES_MENU['pgd']:

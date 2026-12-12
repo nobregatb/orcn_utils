@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from core.utils import (
     extrair_normas_por_padrao, processar_requerimentos_excel, extract_pdf_content_from_ocr,
-    carregar_json_com_fallback
+    carregar_json_com_fallback, atualizar_status_requerimentos_excel
 )
 from core.log_print import log_info, log_erro, log_erro_critico
 from core.const import (
@@ -832,7 +832,6 @@ class AnalisadorRequerimentos:
         self.pasta_resultados.mkdir(exist_ok=True)
 
         # Carregar configurações
-        self.regras: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['regras'])
         self.equipamentos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['equipamentos'])
         self.familias_equipamentos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['familias_equipamentos'])
         self.requisitos: Union[Dict, List] = carregar_json_com_fallback(JSON_FILES['requisitos'])
@@ -843,6 +842,7 @@ class AnalisadorRequerimentos:
 
         # Resultados da análise
         self.resultados_analise: List = []
+        self.status_por_requerimento: Dict[str, str] = {}
 
         # Cache para CCTAnalyzer (instanciado sob demanda)
         self._cct_analyzer: Optional[Any] = None
@@ -3423,6 +3423,105 @@ class AnalisadorRequerimentos:
         return secao_latex
 
     @staticmethod
+    def _extrair_situacao_secao_exigencias(secao_latex: str) -> str:
+        """Converte a seção LaTeX de exigências em texto para a coluna Situação."""
+        if "Nenhuma identificada." in secao_latex:
+            return "Em aprovação"
+
+        saida: List[str] = []
+        listas: List[Dict[str, Any]] = []
+        indice = 0
+
+        def adicionar_texto(texto: str) -> None:
+            texto = re.sub(r"\s+", " ", texto)
+            if not texto:
+                return
+            if saida and saida[-1].endswith((" ", "\n")):
+                texto = texto.lstrip()
+            if not texto:
+                return
+            saida.append(texto)
+
+        while indice < len(secao_latex):
+            restante = secao_latex[indice:]
+            inicio_lista = re.match(r"\\begin\{(itemize|enumerate)\}", restante)
+            fim_lista = re.match(r"\\end\{(itemize|enumerate)\}", restante)
+            if inicio_lista:
+                listas.append({"tipo": inicio_lista.group(1), "contador": 0})
+                indice += inicio_lista.end()
+                continue
+            if fim_lista:
+                if listas:
+                    listas.pop()
+                indice += fim_lista.end()
+                continue
+            if restante.startswith(r"\item"):
+                indice += len(r"\item")
+                if listas:
+                    lista = listas[-1]
+                    lista["contador"] += 1
+                    if saida:
+                        saida[-1] = saida[-1].rstrip()
+                        saida.append("\n")
+                    profundidade = max(0, len(listas) - 2)
+                    if len(listas) == 1:
+                        prefixo = ""
+                    elif lista["tipo"] == "enumerate":
+                        prefixo = f"{lista['contador']}. "
+                    else:
+                        prefixo = "– "
+                    saida.append("  " * profundidade + prefixo)
+                continue
+
+            macro_de_cor = re.match(r"\\(?:textcolor|color)\{[^{}]*\}", restante)
+            if macro_de_cor:
+                indice += macro_de_cor.end()
+                continue
+
+            macro_simples = re.match(r"\\(?:textit|textbf|texttt|emph)\b", restante)
+            if macro_simples:
+                indice += macro_simples.end()
+                continue
+
+            macros_especiais = {
+                r"\textbackslash{}": "\\",
+                r"\textasciicircum{}": "^",
+                r"\textasciitilde{}": "~",
+                r"\ensuremath{\prod}": "∏",
+            }
+            macro_encontrada = next(
+                (
+                    (macro, caractere)
+                    for macro, caractere in macros_especiais.items()
+                    if restante.startswith(macro)
+                ),
+                None,
+            )
+            if macro_encontrada:
+                macro, caractere = macro_encontrada
+                adicionar_texto(caractere)
+                indice += len(macro)
+                continue
+
+            if secao_latex[indice] == "\\" and indice + 1 < len(secao_latex):
+                caractere_escapado = secao_latex[indice + 1]
+                if caractere_escapado in r"&%#$ _{}^~":
+                    adicionar_texto(caractere_escapado)
+                    indice += 2
+                    continue
+                indice += 1
+                continue
+
+            texto = re.match(r"[^\\{}]+", secao_latex[indice:])
+            if texto:
+                adicionar_texto(texto.group())
+                indice += texto.end()
+            else:
+                indice += 1
+
+        return "".join(saida).strip()
+
+    @staticmethod
     def _pdf_tem_assinatura_digital(
         caminho_pdf: Path,
         ao_falhar_ao_abrir_pdf: Optional[Callable[[Path], None]] = None,
@@ -3651,6 +3750,7 @@ class AnalisadorRequerimentos:
 
     def _gerar_relatorio_latex(self) -> str:
         """Gera relatório em LaTeX com todos os resultados da análise."""
+        self.status_por_requerimento = {}
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         nome_arquivo = f"relatorio_analise_{timestamp}.tex"
         caminho_relatorio = self.pasta_resultados / nome_arquivo
@@ -4130,7 +4230,7 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                     f"{self._formatar_validacao_frequencias_latex(caracteristicas_validadas)}"
                     "\\end{itemize}\n\n"
                 )
-            latex_content += self._construir_secao_exigencias(
+            secao_exigencias = self._construir_secao_exigencias(
                 req.get("dados_requerimento"),
                 cct_contem_ipv6,
                 cct_contem_produto_nao_acabado,
@@ -4157,6 +4257,10 @@ Lista das palavras-chave \\textcolor{blue}{encontradas (multiplicidade)} neste r
                 ),
                 exigencias_validacao_normativos=exigencias_validacao_normativos,
                 validacao_email_fabricante=validacao_email_fabricante
+            )
+            latex_content += secao_exigencias
+            self.status_por_requerimento[str(req.get("numero_requerimento"))] = (
+                self._extrair_situacao_secao_exigencias(secao_exigencias)
             )
 
             tabela_normativos = self._gerar_tabela_normativos_latex(
@@ -4388,39 +4492,83 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 log_info("❌ Nenhum resultado de análise foi gerado.")
                 return
 
-            # Finalizar cronômetro da análise
-            self.tempo_fim_analise = datetime.now()
-            tempo_total_analise = self.tempo_fim_analise - self.tempo_inicio_analise
-            tempo_analise_formatado = str(tempo_total_analise)#.split('.')[0]  # Remove microsegundos
-            log_info(f"\n✅ Análise concluída! Processados {len(self.resultados_analise)} requerimento(s) em {tempo_analise_formatado}")
-
-            # Salvar resultados em JSON
-            log_info("💾 Salvando resultados JSON...")
-            caminho_json = self._salvar_resultados_json()
-
-            # Gerar relatório LaTeX
-            log_info("📄 Gerando relatório LaTeX...")
-            caminho_latex = self._gerar_relatorio_latex()
-
-            if caminho_latex:
-                # Tentar compilar para PDF
-                log_info("🔄 Compilando relatório para PDF...")
-                caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)
-
-                log_info(f"\n🎉 Análise finalizada com sucesso!")
-                log_info(f"📁 Resultados salvos em: {self.pasta_resultados}")
-                if caminho_json:
-                    log_info(f"📊 JSON: {Path(caminho_json).name}")
-                if caminho_latex:
-                    log_info(f"📄 LaTeX: {Path(caminho_latex).name}")
-                    if caminho_pdf != caminho_latex:
-                        log_info(f"📋 PDF: {Path(caminho_pdf).name}")
+            self._finalizar_analise()
 
         except KeyboardInterrupt:
             log_info("\n❌ Análise interrompida pelo usuário.")
         except Exception as e:
             log_erro_critico(f"Erro crítico na análise: {str(e)}")
             log_info(f"❌ Erro crítico na análise. Verifique os logs.")
+
+    def analisar_requerimento_auto(self, numero_requerimento: str) -> bool:
+        """Analisa um requerimento recém-baixado e acumula-o para o relatório do ciclo."""
+        if self.tempo_inicio_analise is None:
+            self.tempo_inicio_analise = datetime.now()
+            self._erros_leitura_pdf = {}
+
+        partes_numero = numero_requerimento.split("/")
+        if len(partes_numero) != 2:
+            raise ValueError(
+                f"Número de requerimento inválido para análise Auto: "
+                f"{numero_requerimento}"
+            )
+        numero_pasta = f"{partes_numero[1]}.{partes_numero[0]}"
+        processar_requerimentos_excel(numero_pasta)
+        resultado = self._analisar_requerimento_individual(numero_pasta)
+        if not resultado:
+            return False
+        self.resultados_analise.append(resultado)
+        return True
+
+    def finalizar_analise_auto(self) -> None:
+        """Gera um relatório consolidado e atualiza a coluna Situação do ciclo Auto."""
+        if not self.resultados_analise:
+            log_info("Nenhum requerimento foi analisado no ciclo Auto.")
+            return
+        self.resultados_analise.sort(key=lambda resultado: resultado["numero_requerimento"])
+        self._finalizar_analise(atualizar_planilha=True)
+
+    def _finalizar_analise(self, atualizar_planilha: bool = False) -> None:
+        """Salva os resultados acumulados e gera o relatório da análise."""
+        if self.tempo_inicio_analise is None:
+            self.tempo_inicio_analise = datetime.now()
+        self.tempo_fim_analise = datetime.now()
+        tempo_total_analise = self.tempo_fim_analise - self.tempo_inicio_analise
+        log_info(
+            f"\n✅ Análise concluída! Processados {len(self.resultados_analise)} "
+            f"requerimento(s) em {tempo_total_analise}"
+        )
+
+        log_info("💾 Salvando resultados JSON...")
+        caminho_json = self._salvar_resultados_json()
+
+        log_info("📄 Gerando relatório LaTeX...")
+        caminho_latex = self._gerar_relatorio_latex()
+
+        if caminho_latex:
+            log_info("🔄 Compilando relatório para PDF...")
+            caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)
+
+            log_info(f"\n🎉 Análise finalizada com sucesso!")
+            log_info(f"📁 Resultados salvos em: {self.pasta_resultados}")
+            if caminho_json:
+                log_info(f"📊 JSON: {Path(caminho_json).name}")
+            log_info(f"📄 LaTeX: {Path(caminho_latex).name}")
+            if caminho_pdf != caminho_latex:
+                log_info(f"📋 PDF: {Path(caminho_pdf).name}")
+
+        if atualizar_planilha:
+            numeros_analisados = {
+                str(resultado.get("numero_requerimento"))
+                for resultado in self.resultados_analise
+            }
+            if numeros_analisados.issubset(self.status_por_requerimento):
+                atualizar_status_requerimentos_excel(self.status_por_requerimento)
+            else:
+                log_erro(
+                    "Não foi possível atualizar a coluna Situação: "
+                    "faltam seções de exigências no relatório."
+                )
 
 
 def analisar_requerimento():

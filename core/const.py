@@ -32,7 +32,6 @@ REQUERIMENTOS_PATH = rf"{TBN_FILES_FOLDER}\{REQUERIMENTOS_DIR_INBOX}"
 
 # Arquivos JSON de configuração
 JSON_FILES = {
-    'regras': f"{UTILS_DIR}/regras.json",
     'equipamentos': f"{UTILS_DIR}/equipamentos.json",
     'familias_equipamentos': f"{UTILS_DIR}/familias_equipamentos.json",
     'requisitos': f"{UTILS_DIR}/requisitos.json",
@@ -397,6 +396,7 @@ OPCOES_MENU = {
     'download': 'D',
     'analise': 'A',
     'pgd': 'P',
+    'auto': 'T',
     'sair': 'S'
 }
 
@@ -404,6 +404,7 @@ DESCRICOES_MENU = {
     'D': "Baixar documentos (SCH ANATEL)",
     'A': "Analisar requerimento(s) (Análise automatizada)",
     'P': "Relatório para PGD (Desempenho)",
+    'T': "Auto",
     'S': "Sair"
 }
 

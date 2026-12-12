@@ -55,10 +55,19 @@ def abrir_lista_certifica(page, tipo):
     """Clica no link da div correspondente ao tipo escolhido e aguarda a página carregar."""
     div_id = CERTIFICA_DIV_POR_TIPO[tipo]
     log_info(f"Abrindo lista do tipo {tipo}...")
+    lista_anterior = page.query_selector(f"#{CERTIFICA_ID_DIV_LISTA}")
     # O onclick (OsAjax) está no <a> dentro da div; clicar no centro da div pode errar o link
     page.click(f"#{div_id} a")
-    page.wait_for_load_state("load")
-    page.wait_for_load_state("networkidle")
+    if lista_anterior is not None:
+        # A lista é substituída após o postback; o contador antigo permanece visível até lá.
+        page.wait_for_function(
+            "(elemento) => !elemento.isConnected",
+            arg=lista_anterior,
+            timeout=CERTIFICA_TIMEOUT_CONTADOR,
+        )
+    page.wait_for_selector(
+        f"#{CERTIFICA_ID_DIV_LISTA}:visible", timeout=CERTIFICA_TIMEOUT_CONTADOR
+    )
     log_info("Página carregada.")
 
 
@@ -106,7 +115,47 @@ def ler_requerimentos_do_tipo(page, tipo):
     if total == 0:
         log_info("Não há requerimentos a analisar.")
         return []
-    requerimentos = obter_requerimentos_certifica(page)
+    requerimentos = []
+    numeros_lidos = set()
+    while len(requerimentos) < total:
+        pagina = obter_requerimentos_certifica(page)
+        if not pagina:
+            raise RuntimeError(
+                f"A lista do tipo {tipo} informa {total} registros, mas a página está vazia."
+            )
+        for requerimento in pagina:
+            numero = requerimento["num_req"]
+            if not numero or numero in numeros_lidos:
+                raise RuntimeError(
+                    f"Requerimento vazio ou repetido na lista do tipo {tipo}: {numero!r}"
+                )
+            numeros_lidos.add(numero)
+            requerimentos.append(requerimento)
+
+        if len(requerimentos) >= total:
+            break
+        seletor_lista = f"#{CERTIFICA_ID_DIV_LISTA}"
+        pagina_atual = page.query_selector(
+            f"{seletor_lista} .ListNavigation_CurrentPageNumber"
+        )
+        proxima_pagina = page.query_selector(f"{seletor_lista} .ListNavigation_Next")
+        if pagina_atual is None or proxima_pagina is None:
+            raise RuntimeError(
+                f"Paginação incompleta na lista do tipo {tipo}: "
+                f"{len(requerimentos)} de {total} requerimentos lidos."
+            )
+        proxima_pagina.click()
+        page.wait_for_function(
+            "(elemento) => !elemento.isConnected",
+            arg=pagina_atual,
+            timeout=CERTIFICA_TIMEOUT_CONTADOR,
+        )
+
+    if len(requerimentos) != total:
+        raise RuntimeError(
+            f"Total inconsistente na lista do tipo {tipo}: "
+            f"{len(requerimentos)} requerimentos lidos para {total} registros."
+        )
     log_info(f"{len(requerimentos)} requerimentos lidos da tabela.")
     return requerimentos
 
@@ -568,15 +617,16 @@ def processar_requerimento_certifica(page, requerimento, somente_anexos=False):
     num_req = requerimento["num_req"]
     if num_req.count("/") != 1:
         log_erro(f"Número de requerimento inválido (esperado 'num/ano'): '{num_req}'")
-        return
+        return False
     if requerimento_ja_baixado(num_req):
         log_info(f"✅ Requerimento {num_req} já baixado, pulando.")
-        return
+        return False
     marcar_requerimento_em_progresso(num_req)
     pasta = criar_pasta_se_nao_existir(num_req)
     if not requerimento.get("link"):
         log_erro(f"Requerimento {num_req} sem link para a página de análise.")
-        return
+        marcar_requerimento_com_erro(num_req, "Requerimento sem link para a página de análise")
+        return False
     log_info(f"Lendo dados do requerimento {num_req}...")
     page.goto(requerimento["link"], timeout=CERTIFICA_TIMEOUT_PAGINA)
     page.get_by_text("N° do Processo SEI:").wait_for(
@@ -618,9 +668,16 @@ def processar_requerimento_certifica(page, requerimento, somente_anexos=False):
             log_info(f"✅ Requerimento {num_req} marcado como concluído ({baixados} arquivos)")
         else:
             log_info(f"✅ Requerimento {num_req} marcado como concluído (0 novos arquivos; anexos já existiam)")
+    return not (falhas or falhas_campos or falha_resumo)
 
 
-def baixar_documentos_certifica(obter_tipo, obter_escopo, obter_requerimento):
+def baixar_documentos_certifica(
+    obter_tipo,
+    obter_escopo,
+    obter_requerimento,
+    ao_concluir_requerimento=None,
+    aguardar_enter=True,
+):
     """
     Abre o Certifica, aguarda o login do usuário e pergunta o tipo e o escopo do download.
     obter_tipo: função que interage com o usuário e retorna o tipo escolhido (ou None).
@@ -687,7 +744,17 @@ def baixar_documentos_certifica(obter_tipo, obter_escopo, obter_requerimento):
                 log_info(f"▶️  Requerimento {indice}: {requerimento['num_req']}")
                 log_info(SEPARADOR_LINHA)
                 try:
-                    processar_requerimento_certifica(page, requerimento, somente_anexos)
+                    processado = processar_requerimento_certifica(
+                        page, requerimento, somente_anexos
+                    )
+                    if processado and ao_concluir_requerimento:
+                        try:
+                            ao_concluir_requerimento(requerimento["num_req"])
+                        except Exception as e:
+                            log_erro(
+                                f"Erro ao analisar requerimento "
+                                f"{requerimento.get('num_req')}: {str(e)}"
+                            )
                 except Exception as e:
                     log_erro(f"Erro ao processar requerimento {requerimento.get('num_req')}: {str(e)[:100]}")
                     marcar_requerimento_com_erro(requerimento.get("num_req"), str(e)[:200])
@@ -696,9 +763,10 @@ def baixar_documentos_certifica(obter_tipo, obter_escopo, obter_requerimento):
             log_info("✅ PROCESSAMENTO CONCLUÍDO!")
             log_info(SEPARADOR_LINHA)
 
-            # Mantém o navegador aberto até o usuário confirmar
-            log_info("Pressione ENTER para encerrar...")
-            input()
+            if aguardar_enter:
+                # Mantém o navegador aberto até o usuário confirmar
+                log_info("Pressione ENTER para encerrar...")
+                input()
             if not browser.is_closed():
                 browser.close()
     except Exception as e:

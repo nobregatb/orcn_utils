@@ -35,6 +35,18 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
                 "status": "vigente",
             },
             {
+                "id": "ato1120",
+                "nome": "Ato nº 1120",
+                "descricao": "Requisitos EMC",
+                "status": "vigente",
+            },
+            {
+                "id": "ato17087",
+                "nome": "Ato nº 17087",
+                "descricao": "Requisitos de Segurança Elétrica",
+                "status": "vigente",
+            },
+            {
                 "id": "ato7971",
                 "nome": "Ato nº 7971",
                 "descricao": "Requisitos IPv6",
@@ -75,6 +87,39 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
             )
 
         self.assertEqual(normas, [])
+
+    def test_produto_nao_acabado_nao_exige_atos_1120_e_17087(self):
+        normas_aplicaveis = {
+            "ato1120": [],
+            "ato17087": [],
+            "norma_vigente": [],
+        }
+        with patch.object(
+            self.analisador,
+            "_coletar_normas_aplicaveis_requerimento",
+            return_value=normas_aplicaveis,
+        ):
+            normas_produto_acabado = (
+                self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+                    {}, {"RACT": set()}
+                )
+            )
+            normas_produto_nao_acabado = (
+                self.analisador._coletar_normas_obrigatorias_nao_citadas_ract(
+                    {},
+                    {"RACT": set()},
+                    cct_contem_produto_nao_acabado=True,
+                )
+            )
+
+        self.assertEqual(
+            {norma["nome"] for norma in normas_produto_acabado},
+            {"Ato nº 1120", "Ato nº 17087", "Norma vigente"},
+        )
+        self.assertEqual(
+            normas_produto_nao_acabado,
+            [{"nome": "Norma vigente", "descricao": "Descrição vigente"}],
+        )
 
     def test_exclusao_de_obrigatoriedade_e_aplicada_a_todos_os_documentos(self):
         self.analisador.requisitos = []
@@ -280,6 +325,67 @@ class NormativosObrigatoriosNaoCitadosRactTest(unittest.TestCase):
                         r"\item Ato nº 7971 - Requisitos IPv6" in relatorio,
                         exigencia_esperada,
                     )
+
+    def test_relatorio_nao_exige_atos_transversais_para_produto_nao_acabado(self):
+        self.analisador.requisitos = []
+        self.analisador.equipamentos = []
+        self.analisador.familias_equipamentos = []
+        self.analisador.ocds = []
+        self.analisador.ultima_verificacao_vigencia = None
+        self.analisador.tempo_inicio_analise = None
+        self.analisador.tempo_fim_analise = None
+        self.analisador.resultados_analise = [{
+            "numero_requerimento": "26.09284",
+            "dados_requerimento": {
+                "produto": {
+                    "Especificações Adicionais": (
+                        "Que se trata de Produto não acabado cuja integração em "
+                        "outros equipamentos pode requerer nova avaliação;"
+                    ),
+                },
+            },
+            "documentos_analisados": [
+                {
+                    "tipo": "ract",
+                    "caminho": "ract.pdf",
+                    "dados_extraidos": {"normas_verificadas": []},
+                },
+                {
+                    "tipo": "cct",
+                    "caminho": "cct.pdf",
+                    "dados_extraidos": {
+                        "palavras_encontradas": {"produto nao acabado": 1},
+                        "palavras_encontradas_com_normas": {
+                            "produto nao acabado": {
+                                "contador": 1,
+                                "normas": ["ato1120", "ato17087"],
+                                "efeito": "aplica",
+                            },
+                        },
+                    },
+                },
+                {
+                    "tipo": "fotos_externas",
+                    "dados_extraidos": {
+                        "contem_frase_produto_nao_acabado_ato4083": True,
+                    },
+                },
+            ],
+        }]
+
+        with TemporaryDirectory() as pasta:
+            self.analisador.pasta_resultados = Path(pasta)
+            with patch("core.analyzer.carregar_log_downloads", return_value={}), patch.object(
+                self.analisador, "_pdf_tem_assinatura_digital", return_value=True
+            ):
+                caminho = self.analisador._gerar_relatorio_latex()
+
+            relatorio = Path(caminho).read_text(encoding="utf-8")
+
+        self.assertNotIn(
+            "Registrar explicitamente no RACT a avaliação da conformidade",
+            relatorio,
+        )
 
     def test_exclusao_do_ato_ipv6_preserva_outras_normas(self):
         with patch.object(

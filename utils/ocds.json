@@ -180,5 +180,12 @@
     "sigla": "APTA",
     "email": "apta-ocp.com.br",
     "data_atualizacao": "10/12/2026"
+  },
+  {
+    "cnpj": "48.591.285/0001-09",
+    "nome": "T&A Brasil Ltda",
+    "sigla": "ANAT",
+    "email": "teabrasil.com.br",
+    "data_atualizacao": "10/12/2026"
   }
 ]

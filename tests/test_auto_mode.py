@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from openpyxl import Workbook, load_workbook
 
@@ -11,7 +11,10 @@ from core.analyzer import AnalisadorRequerimentos
 from core.downloader_certifica import (
     abrir_lista_certifica,
     baixar_documentos_certifica,
+    _encontrar_opcao_documento_analisado,
+    extrair_exigencias_especificacoes_auto,
     ler_requerimentos_do_tipo,
+    preencher_exigencias_certifica_auto,
 )
 from core.menu import exibir_menu
 from core.utils import atualizar_status_requerimentos_excel
@@ -181,6 +184,386 @@ class AnalisarRequerimentoAutoTest(unittest.TestCase):
             )
 
 
+class ExigenciasCertificaAutoTest(unittest.TestCase):
+    def test_cria_uma_descricao_por_subitem_repetindo_o_item_pai(self):
+        situacao = (
+            "Exigência:\n"
+            "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+            "  – Primeiro subitem.\n"
+            "  – Segundo subitem.\n"
+            "2. Exigência de outro tipo."
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                "Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Primeiro subitem.",
+                "Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Segundo subitem.",
+            ],
+        )
+        self.assertEqual(sem_regra, ["2. Exigência de outro tipo."])
+
+    def test_sem_subitens_usa_o_texto_completo_do_item(self):
+        situacao = (
+            "Exigência:\n"
+            "3. Incluir no campo Produto | Especificações Adicionais a informação:"
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                "Incluir no campo Produto | Especificações Adicionais a informação:"
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_reconhece_email_anatel_e_modelos_conforme_cct(self):
+        situacao = (
+            "Exigência:\n"
+            "4. O e-mail certificacao@anatel.gov.br não é válido, deve-se informar "
+            "um e-mail do próprio fabricante no respectivo cadastro no Certifica.\n"
+            "5. Informar nome(s) do(s) modelo(s) conforme CCT. "
+            "(Modelos não encontrados no CCT: ABC-1, ABC-2)"
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                "O e-mail certificacao@anatel.gov.br não é válido, deve-se informar "
+                "um e-mail do próprio fabricante no respectivo cadastro no Certifica.",
+                "Informar nome(s) do(s) modelo(s) conforme CCT. "
+                "(Modelos não encontrados no CCT: ABC-1, ABC-2)",
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_expande_subitens_ract_e_ignora_ato_2436(self):
+        situacao = (
+            "Exigência:\n"
+            "5. Registrar explicitamente no RACT a avaliação da conformidade, ou a\n"
+            "não aplicabilidade, dos seguintes requisitos transversais vigentes\n"
+            "aplicáveis:\n"
+            "– Ato nº 2436, de 7 de março de 2023 - Requisitos mínimos mandatórios "
+            "de segurança cibernética para avaliação da conformidade de equipamentos "
+            "CPE (Customer Premises Equipment)\n"
+            "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito\n"
+            "transversal."
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                "Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+                "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal."
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_reconhece_exigencia_de_dispensa_de_ensaios_sar(self):
+        situacao = (
+            "Exigência:\n"
+            "6. No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+            "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+            "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                "No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+                "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+                "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_associa_nome_local_ao_rotulo_original_do_ract(self):
+        nome_local = (
+            "[RACT - Relatório de Avaliação da Conformidade Técnica]"
+            "[2026.01.01 00h00m00s][Relatorio_RACT - análise técnica].pdf"
+        )
+
+        self.assertEqual(
+            _encontrar_opcao_documento_analisado(
+                nome_local,
+                ["-- Selecione --", "Relatorio_RACT.pdf", "Outro_RACT.pdf"],
+                "ract",
+            ),
+            "Relatorio_RACT.pdf",
+        )
+
+    def test_associacao_ract_ambigua_falha_explicitamente(self):
+        nome_local = (
+            "[RACT - Relatório de Avaliação da Conformidade Técnica]"
+            "[2026.01.01 00h00m00s][Relatorio_RACT - análise técnica].pdf"
+        )
+
+        with self.assertRaisesRegex(ValueError, "2 correspondências"):
+            _encontrar_opcao_documento_analisado(
+                nome_local,
+                [
+                    "Relatorio_RACT.pdf",
+                    "Relatorio_RACT - análise técnica.pdf",
+                ],
+                "ract",
+            )
+
+    def test_associa_nome_local_ao_rotulo_original_do_cct(self):
+        nome_local = (
+            "[CCT - Certificado de Conformidade Técnica]"
+            "[2026.01.01 00h00m00s][Certificado_123 - Análise técnica].pdf"
+        )
+
+        self.assertEqual(
+            _encontrar_opcao_documento_analisado(
+                nome_local,
+                ["-- Selecione --", "Certificado_123.pdf"],
+                "cct",
+            ),
+            "Certificado_123.pdf",
+        )
+
+    def test_ignora_exigencia_ract_sem_documento_analisado(self):
+        page = MagicMock()
+        situacao = (
+            "Exigência:\n"
+            "1. Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+            "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+            "  – Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal."
+        )
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_erro") as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+                [
+                    {
+                        "numero_requerimento": "26.00001",
+                        "documentos_analisados": [],
+                    }
+                ],
+            )
+
+        page.goto.assert_not_called()
+        log_erro.assert_called_once()
+
+    def test_nao_abre_requerimento_sem_status_completed(self):
+        requerimentos = [{"num_req": "00001/26", "link": "url-1"}]
+        situacoes = {
+            "26.00001": (
+                "Exigência:\n"
+                "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "  – Subitem."
+            )
+        }
+
+        for log_downloads in (
+            {},
+            {"00001/26": {"status": "failed"}},
+            {"00001/26": {"status": "in_progress"}},
+        ):
+            with self.subTest(log_downloads=log_downloads):
+                page = MagicMock()
+                with patch(
+                    "core.downloader_certifica.carregar_log_downloads",
+                    return_value=log_downloads,
+                ), patch("core.downloader_certifica.log_info"):
+                    preencher_exigencias_certifica_auto(
+                        page, requerimentos, situacoes
+                    )
+
+                page.goto.assert_not_called()
+
+    def test_preenche_campos_mapeados_salva_e_nao_envia_a_exigencia(self):
+        page = MagicMock()
+        painel = MagicMock()
+        aba_exigencias = MagicMock()
+        botao_incluir = MagicMock()
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        linhas.all_inner_texts.side_effect = [
+            [],
+            [
+                "Pedido de informação INFORMATIVA "
+                "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Subitem de teste."
+            ],
+            [
+                "Pedido de informação INFORMATIVA "
+                "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Subitem de teste.",
+                "Características Técnicas erradas "
+                "2. Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+                "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal.",
+            ],
+            [
+                "Pedido de informação INFORMATIVA "
+                "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Subitem de teste.",
+                "Características Técnicas erradas "
+                "2. Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+                "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal.",
+                "Documento com informação inconsistente "
+                "3. No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+                "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+                "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT.",
+            ],
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 0
+        motivo = MagicMock()
+        documento = MagicMock()
+        combos.nth.side_effect = lambda indice: [motivo, documento][indice]
+        botao_incluir.click.side_effect = lambda: setattr(
+            combos.count, "return_value", 0
+        )
+
+        def aguardar_documento_visivel(**_kwargs):
+            combos.count.return_value = 2
+
+        documento.wait_for.side_effect = aguardar_documento_visivel
+        documento.locator.return_value.all_text_contents.return_value = [
+            "-- Selecione --",
+            "Relatorio_RACT.pdf",
+            "Certificado_123.pdf",
+        ]
+        descricao = MagicMock()
+
+        page.get_by_role.side_effect = lambda role, **kwargs: (
+            aba_exigencias
+            if role == "tab" and kwargs.get("name") == "Exigências"
+            else painel
+        )
+
+        def obter_controle_painel(role, **_kwargs):
+            if role == "button" and _kwargs.get("name") == "Incluir":
+                return botao_incluir
+            if role == "button" and _kwargs.get("name") == "Salvar":
+                return botao_salvar
+            if role == "combobox":
+                return combos
+            if role == "textbox":
+                return descricao
+            if role == "row":
+                return linhas
+            raise AssertionError(f"Controle inesperado: {role} {_kwargs}")
+
+        painel.get_by_role.side_effect = obter_controle_painel
+        situacao = (
+            "Exigência:\n"
+            "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+            "  – Subitem de teste.\n"
+            "2. Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+            "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+            "  – Ato nº 2436, de 7 de março de 2023 - Requisitos mínimos mandatórios "
+            "de segurança cibernética para avaliação da conformidade de equipamentos "
+            "CPE (Customer Premises Equipment)\n"
+            "  – Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal."
+            "\n"
+            "3. No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+            "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+            "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
+        )
+        resultados_analise = [
+            {
+                "numero_requerimento": "26.00001",
+                "documentos_analisados": [
+                    {
+                        "tipo": "ract",
+                        "nome_arquivo": (
+                            "[RACT - Relatório de Avaliação da Conformidade Técnica]"
+                            "[2026.01.01 00h00m00s][Relatorio_RACT - análise técnica].pdf"
+                        ),
+                    },
+                    {
+                        "tipo": "cct",
+                        "nome_arquivo": (
+                            "[CCT - Certificado de Conformidade Técnica]"
+                            "[2026.01.01 00h00m00s][Certificado_123 - Análise técnica].pdf"
+                        ),
+                    },
+                ],
+            }
+        ]
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_info"):
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+                resultados_analise,
+            )
+
+        self.assertEqual(page.goto.call_args.args[0], "url-1")
+        self.assertEqual(motivo.wait_for.call_count, 3)
+        self.assertEqual(documento.wait_for.call_count, 3)
+        self.assertEqual(
+            motivo.select_option.call_args_list,
+            [
+                call(label="Características Técnicas erradas"),
+                call(label="Características Técnicas erradas"),
+                call(label="Documento com informação inconsistente"),
+            ],
+        )
+        self.assertEqual(
+            documento.select_option.call_args_list,
+            [
+                call(label="-- Selecione --"),
+                call(label="Relatorio_RACT.pdf"),
+                call(label="Certificado_123.pdf"),
+            ],
+        )
+        self.assertEqual(
+            descricao.fill.call_args_list,
+            [
+                call(
+                    "Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                    "– Subitem de teste."
+                ),
+                call(
+                    "Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+                    "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                    "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal."
+                ),
+                call(
+                    "No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+                    "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+                    "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
+                ),
+            ],
+        )
+        self.assertEqual(botao_salvar.click.call_count, 3)
+        self.assertFalse(
+            any(
+                chamada.args[0] == "button"
+                and chamada.kwargs.get("name") == "Enviar Exigência"
+                for chamada in painel.get_by_role.call_args_list
+            )
+        )
+
+
 class BaixarCertificaComAnaliseTest(unittest.TestCase):
     def test_aguarda_substituicao_da_lista_antes_de_ler_contador(self):
         page = MagicMock()
@@ -242,6 +625,7 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
         gerenciador_playwright = MagicMock()
         gerenciador_playwright.__enter__.return_value = playwright
         eventos = []
+        browser.close.side_effect = lambda: eventos.append("close")
         requerimentos = {
             "1": [{"num_req": "00001/26", "link": "url-1"}],
             "2": [{"num_req": "00002/26", "link": "url-2"}],
@@ -253,6 +637,14 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
 
         def analisar_requerimento(numero):
             eventos.append(f"analise:{numero}")
+
+        def finalizar_ciclo(pagina, requerimentos_ciclo):
+            self.assertIs(pagina, page)
+            self.assertEqual(
+                [req["num_req"] for req in requerimentos_ciclo],
+                ["00001/26", "00002/26"],
+            )
+            eventos.append("finalizar")
 
         with patch(
             "core.downloader_certifica.sync_playwright",
@@ -273,6 +665,7 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
                 lambda _: None,
                 analisar_requerimento,
                 aguardar_enter=False,
+                ao_finalizar_ciclo=finalizar_ciclo,
             )
 
         self.assertEqual(
@@ -281,6 +674,8 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
                 "download:00001/26",
                 "analise:00001/26",
                 "download:00002/26",
+                "finalizar",
+                "close",
             ],
         )
 

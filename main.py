@@ -1,5 +1,8 @@
 from core.downloader import baixar_documentos
-from core.downloader_certifica import baixar_documentos_certifica
+from core.downloader_certifica import (
+    baixar_documentos_certifica,
+    preencher_exigencias_certifica_auto,
+)
 from core.analyzer import AnalisadorRequerimentos, analisar_requerimento
 from core.reporter import gerar_relatorio_pgd
 from core.menu import exibir_menu
@@ -212,14 +215,25 @@ def main():
             elif opcao == OPCOES_MENU['auto']:
                 log_info("Iniciando modo Auto para requerimentos do Certifica...")
                 analisador = AnalisadorRequerimentos()
+
+                def finalizar_ciclo_auto(page, requerimentos):
+                    """Gera o relatório antes de incluir no Certifica as exigências mapeadas."""
+                    analisador.finalizar_analise_auto()
+                    preencher_exigencias_certifica_auto(
+                        page,
+                        requerimentos,
+                        analisador.status_por_requerimento,
+                        analisador.resultados_analise,
+                    )
+
                 baixar_documentos_certifica(
                     lambda: "3",
                     lambda: "T",
-                    lambda requerimentos: None,
+                    lambda _: None,
                     analisador.analisar_requerimento_auto,
                     aguardar_enter=False,
+                    ao_finalizar_ciclo=finalizar_ciclo_auto,
                 )
-                analisador.finalizar_analise_auto()
                 log_info("\n" + SEPARADOR_MENOR)
                 log_info("Pressione ENTER para voltar ao menu...")
                 input()

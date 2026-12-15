@@ -2,7 +2,8 @@ import os
 import re
 import time
 from datetime import date, datetime
-from playwright.sync_api import sync_playwright
+from typing import Callable, Dict, List, Optional, Tuple
+from playwright.sync_api import Page, sync_playwright
 from core.log_print import log_info, log_erro
 from core.const import (
     CHROME_PATH, CHROME_ARGS, CERTIFICA_URL, CERTIFICA_TEXTO_LOGIN_OK, BOTOES,
@@ -25,8 +26,133 @@ from core.utils import (
     requerimento_ja_baixado, marcar_requerimento_em_progresso,
     obter_requerimentos_pendentes,
     marcar_requerimento_concluido, marcar_requerimento_com_erro,
+    carregar_log_downloads,
 )
 from core.homologacao_reaproveitamento import processar_reaproveitamento_homologacao_apos_download
+
+
+PREFIXO_EXIGENCIA_ESPECIFICACOES = (
+    "Incluir no campo Produto | Especificações Adicionais a informação:"
+)
+PREFIXO_EXIGENCIA_RACT = (
+    "Registrar explicitamente no RACT a avaliação da conformidade, ou a não "
+    "aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:"
+)
+PREFIXO_EXIGENCIA_DISPENSA_SAR = (
+    "No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, de 30 "
+    "de dezembro de 2023 - observar o Ato nº 4083, especificamente no item "
+    "6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
+)
+SUBITEM_RACT_CIBERSEGURANCA_2436 = (
+    "Ato nº 2436, de 7 de março de 2023 - Requisitos mínimos mandatórios de "
+    "segurança cibernética para avaliação da conformidade de equipamentos CPE "
+    "(Customer Premises Equipment)"
+)
+PREFIXOS_EXIGENCIAS_COM_FORMULARIO = (
+    PREFIXO_EXIGENCIA_ESPECIFICACOES,
+    PREFIXO_EXIGENCIA_RACT,
+    PREFIXO_EXIGENCIA_DISPENSA_SAR,
+    (
+        "O e-mail certificacao@anatel.gov.br não é válido, deve-se informar "
+        "um e-mail do próprio fabricante no respectivo cadastro no Certifica"
+    ),
+    "Informar nome(s) do(s) modelo(s) conforme CCT",
+)
+
+
+def _subitem_ract_ciberseguranca_deve_ser_ignorado(subitem: str) -> bool:
+    texto = re.sub(r"^[–-]\s*", "", subitem).strip()
+    return texto.casefold().startswith(
+        SUBITEM_RACT_CIBERSEGURANCA_2436.casefold()
+    )
+
+
+def _exigencia_requer_documento_ract(descricao: str) -> bool:
+    texto = re.sub(r"^\d+\.\s+", "", descricao, count=1)
+    return texto.casefold().startswith(PREFIXO_EXIGENCIA_RACT.casefold())
+
+
+def _exigencia_requer_documento_cct(descricao: str) -> bool:
+    texto = re.sub(r"^\d+\.\s+", "", descricao, count=1)
+    return texto.casefold().startswith(
+        PREFIXO_EXIGENCIA_DISPENSA_SAR.casefold()
+    )
+
+
+def _obter_nome_documento_analisado(
+    numero_requerimento: str,
+    resultados_analise: Optional[List[Dict]],
+    tipo_documento: str,
+) -> Optional[str]:
+    if not resultados_analise:
+        return None
+
+    resultado = next(
+        (
+            item
+            for item in resultados_analise
+            if str(item.get("numero_requerimento")) == numero_requerimento
+        ),
+        None,
+    )
+    if resultado is None:
+        return None
+
+    documentos = resultado.get("documentos_analisados", [])
+    if not isinstance(documentos, list):
+        return None
+    documento_analisado = next(
+        (
+            documento
+            for documento in documentos
+            if isinstance(documento, dict)
+            and str(documento.get("tipo", "")).casefold()
+            == tipo_documento.casefold()
+        ),
+        None,
+    )
+    nome_arquivo = (
+        documento_analisado.get("nome_arquivo")
+        if documento_analisado
+        else None
+    )
+    return nome_arquivo if isinstance(nome_arquivo, str) and nome_arquivo else None
+
+
+def _encontrar_opcao_documento_analisado(
+    nome_arquivo_local: str,
+    opcoes_documento: List[str],
+    tipo_documento: str,
+) -> str:
+    nome_local = os.path.basename(nome_arquivo_local)
+    arquivo = re.match(
+        r"^\[[^\]]+\]\[[^\]]+\]\[(.+)\]\.pdf$", nome_local, re.IGNORECASE
+    )
+    if not arquivo:
+        raise ValueError(
+            f"Nome local do {tipo_documento.upper()} analisado tem formato "
+            f"inesperado: {nome_local}"
+        )
+
+    corpo_local = re.sub(CARACTERES_INVALIDOS, "_", arquivo.group(1)).casefold()
+    correspondencias = []
+    for opcao in opcoes_documento:
+        etiqueta = opcao.strip()
+        if not etiqueta or etiqueta == "-- Selecione --":
+            continue
+        nome_opcao = os.path.splitext(etiqueta)[0]
+        nome_opcao = re.sub(CARACTERES_INVALIDOS, "_", nome_opcao).casefold()
+        if corpo_local == nome_opcao or corpo_local.startswith(nome_opcao + " - "):
+            if etiqueta not in correspondencias:
+                correspondencias.append(etiqueta)
+
+    if len(correspondencias) != 1:
+        raise ValueError(
+            f"Não foi possível associar unicamente o {tipo_documento.upper()} "
+            "analisado a uma opção de Documento Relacionado "
+            f"({len(correspondencias)} correspondências)."
+        )
+    return correspondencias[0]
 
 
 def pagina_contem_texto(page, texto):
@@ -158,6 +284,253 @@ def ler_requerimentos_do_tipo(page, tipo):
         )
     log_info(f"{len(requerimentos)} requerimentos lidos da tabela.")
     return requerimentos
+
+
+def extrair_exigencias_especificacoes_auto(
+    situacao: str,
+) -> Tuple[List[str], List[str]]:
+    """Separa descrições do tipo já mapeado das exigências ainda sem regra de formulário."""
+    itens: List[Tuple[str, List[str]]] = []
+    titulo_atual: Optional[str] = None
+    subitens_atuais: List[str] = []
+
+    def salvar_item_atual() -> None:
+        if titulo_atual is not None:
+            itens.append((titulo_atual, subitens_atuais.copy()))
+
+    for linha in situacao.splitlines():
+        item = re.match(r"^\s*(\d+)\.\s+(.+)$", linha)
+        if item:
+            salvar_item_atual()
+            titulo_atual = f"{item.group(1)}. {item.group(2).strip()}"
+            subitens_atuais = []
+            continue
+        if titulo_atual is not None:
+            subitem = re.match(r"^\s*([–-])\s+(.+)$", linha)
+            if subitem:
+                subitens_atuais.append(f"{subitem.group(1)} {subitem.group(2).strip()}")
+            elif linha.strip():
+                if subitens_atuais:
+                    subitens_atuais[-1] = (
+                        f"{subitens_atuais[-1]} {linha.strip()}"
+                    )
+                else:
+                    titulo_atual = f"{titulo_atual} {linha.strip()}"
+
+    salvar_item_atual()
+
+    descricoes: List[str] = []
+    sem_regra: List[str] = []
+    for titulo, subitens in itens:
+        texto_titulo = " ".join(
+            re.sub(r"^\d+\.\s+", "", titulo, count=1).split()
+        )
+        if not any(
+            texto_titulo.casefold().startswith(prefixo.casefold())
+            for prefixo in PREFIXOS_EXIGENCIAS_COM_FORMULARIO
+        ):
+            sem_regra.append(titulo)
+            continue
+        if subitens:
+            descricoes.extend(
+                f"{texto_titulo}\n{' '.join(subitem.split())}"
+                for subitem in subitens
+                if not (
+                    texto_titulo.casefold().startswith(
+                        PREFIXO_EXIGENCIA_RACT.casefold()
+                    )
+                    and _subitem_ract_ciberseguranca_deve_ser_ignorado(subitem)
+                )
+            )
+        else:
+            descricoes.append(texto_titulo)
+    return descricoes, sem_regra
+
+
+def preencher_exigencias_certifica_auto(
+    page: Page,
+    requerimentos: List[Dict[str, str]],
+    situacoes_por_requerimento: Dict[str, str],
+    resultados_analise: Optional[List[Dict]] = None,
+) -> None:
+    """Inclui no Certifica as exigências mapeadas dos requerimentos do ciclo Auto."""
+    status_downloads = carregar_log_downloads()
+
+    for requerimento in requerimentos:
+        num_req = requerimento.get("num_req", "")
+        status_download = status_downloads.get(num_req)
+        if not isinstance(status_download, dict) or status_download.get("status") != "completed":
+            log_info(
+                f"⏭️ Requerimento {num_req or 'sem número'}: exigências não incluídas "
+                "porque o download não consta como completed."
+            )
+            continue
+
+        partes_numero = num_req.split("/")
+        if len(partes_numero) != 2 or not all(partes_numero):
+            log_erro(
+                f"Não foi possível incluir exigências: número inválido '{num_req}'."
+            )
+            continue
+        numero_relatorio = f"{partes_numero[1]}.{partes_numero[0]}"
+        situacao = situacoes_por_requerimento.get(numero_relatorio)
+        if situacao is None:
+            log_erro(
+                f"Requerimento {num_req} consta como completed, mas não possui "
+                "seção de exigências no relatório Auto."
+            )
+            continue
+
+        descricoes, tipos_sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+        for titulo in tipos_sem_regra:
+            log_info(
+                f"⏭️ Requerimento {num_req}: exigência ainda sem regra de "
+                f"Motivo/Documento Relacionado; não incluída: {titulo}"
+            )
+        documentos_analisados = {
+            "ract": _obter_nome_documento_analisado(
+                numero_relatorio, resultados_analise, "ract"
+            ),
+            "cct": _obter_nome_documento_analisado(
+                numero_relatorio, resultados_analise, "cct"
+            ),
+        }
+        exigencias_com_documento = (
+            ("RACT", "ract", _exigencia_requer_documento_ract),
+            ("CCT", "cct", _exigencia_requer_documento_cct),
+        )
+        for (
+            rotulo_documento,
+            tipo_documento,
+            exige_documento,
+        ) in exigencias_com_documento:
+            if any(exige_documento(descricao) for descricao in descricoes) and (
+                documentos_analisados[tipo_documento] is None
+            ):
+                log_erro(
+                    f"Não foi possível incluir exigências de {num_req}: "
+                    f"o relatório da análise não identifica o {rotulo_documento} "
+                    "analisado."
+                )
+                descricoes = [
+                    descricao
+                    for descricao in descricoes
+                    if not exige_documento(descricao)
+                ]
+        if not descricoes:
+            continue
+
+        link = requerimento.get("link")
+        if not link:
+            log_erro(
+                f"Não foi possível incluir exigências de {num_req}: "
+                "requerimento sem link."
+            )
+            continue
+
+        try:
+            page.goto(link, timeout=CERTIFICA_TIMEOUT_PAGINA)
+            page.get_by_text(
+                f"N° do Requerimento: {num_req}", exact=True
+            ).wait_for(
+                state="visible",
+                timeout=CERTIFICA_TIMEOUT_PAGINA,
+            )
+            page.get_by_role("tab", name="Exigências", exact=True).click()
+            painel = page.get_by_role("tabpanel", name="Exigências")
+            botao_incluir = painel.get_by_role(
+                "button", name="Incluir", exact=True
+            )
+            botao_incluir.wait_for(
+                state="visible",
+                timeout=CERTIFICA_TIMEOUT_PAGINA,
+            )
+
+            descricoes_existentes = {
+                " ".join(linha.split())
+                for linha in painel.get_by_role("row").all_inner_texts()
+            }
+            for descricao in descricoes:
+                descricao_normalizada = " ".join(descricao.split())
+                if any(
+                    descricao_normalizada in linha
+                    for linha in descricoes_existentes
+                ):
+                    log_info(
+                        f"⏭️ Requerimento {num_req}: exigência já existente; "
+                        "não será duplicada."
+                    )
+                    continue
+
+                botao_incluir.click()
+                combos = painel.get_by_role("combobox")
+                motivo_combo = combos.nth(0)
+                documento_combo = combos.nth(1)
+                motivo_combo.wait_for(
+                    state="visible",
+                    timeout=CERTIFICA_TIMEOUT_PAGINA,
+                )
+                documento_combo.wait_for(
+                    state="visible",
+                    timeout=CERTIFICA_TIMEOUT_PAGINA,
+                )
+                if combos.count() != 2:
+                    raise RuntimeError(
+                        "O formulário de exigência não apresentou os dois combos esperados."
+                    )
+                tipo_documento_relacionado = None
+                motivo_exigencia = "Características Técnicas erradas"
+                if _exigencia_requer_documento_ract(descricao):
+                    tipo_documento_relacionado = "ract"
+                elif _exigencia_requer_documento_cct(descricao):
+                    tipo_documento_relacionado = "cct"
+                    motivo_exigencia = "Documento com informação inconsistente"
+                motivo_combo.select_option(label=motivo_exigencia)
+                if tipo_documento_relacionado:
+                    try:
+                        opcoes_documento = documento_combo.locator(
+                            "option"
+                        ).all_text_contents()
+                        nome_opcao_documento = (
+                            _encontrar_opcao_documento_analisado(
+                                documentos_analisados[tipo_documento_relacionado]
+                                or "",
+                                opcoes_documento,
+                                tipo_documento_relacionado,
+                            )
+                        )
+                    except ValueError as erro:
+                        raise RuntimeError(
+                            f"Não foi possível selecionar o documento relacionado "
+                            f"analisado para {num_req}: {erro}"
+                        ) from erro
+                    documento_combo.select_option(label=nome_opcao_documento)
+                else:
+                    documento_combo.select_option(label="-- Selecione --")
+                painel.get_by_role("textbox").fill(descricao)
+                painel.get_by_role(
+                    "button", name="Salvar", exact=True
+                ).click()
+                botao_incluir.wait_for(
+                    state="visible",
+                    timeout=CERTIFICA_TIMEOUT_PAGINA,
+                )
+
+                linhas_apos_salvar = {
+                    " ".join(linha.split())
+                    for linha in painel.get_by_role("row").all_inner_texts()
+                }
+                if not any(
+                    descricao_normalizada in linha
+                    for linha in linhas_apos_salvar
+                ):
+                    raise RuntimeError(
+                        f"O Certifica não confirmou a inclusão da exigência: {descricao}"
+                    )
+                descricoes_existentes = linhas_apos_salvar
+                log_info(f"✅ Exigência incluída para {num_req}.")
+        except Exception as erro:
+            log_erro(f"Falha ao incluir exigências de {num_req}: {erro}")
 
 
 def pares_para_dict(pares):
@@ -677,6 +1050,9 @@ def baixar_documentos_certifica(
     obter_requerimento,
     ao_concluir_requerimento=None,
     aguardar_enter=True,
+    ao_finalizar_ciclo: Optional[
+        Callable[[Page, List[Dict[str, str]]], None]
+    ] = None,
 ):
     """
     Abre o Certifica, aguarda o login do usuário e pergunta o tipo e o escopo do download.
@@ -693,81 +1069,84 @@ def baixar_documentos_certifica(
                 args=CHROME_ARGS,
                 accept_downloads=True,
             )
-            page = browser.new_page()
-            page.goto(CERTIFICA_URL)
+            try:
+                page = browser.new_page()
+                page.goto(CERTIFICA_URL)
 
-            aguardar_login_certifica(page)
+                aguardar_login_certifica(page)
 
-            tipo = obter_tipo()
-            if tipo is None:
-                browser.close()
-                return
-
-            escopo = obter_escopo()
-            if escopo is None:
-                browser.close()
-                return
-            somente_anexos = escopo == "E"
-
-            # "Todos" lê primeiro os retornos para estudo (1) e depois os em análise (2)
-            tipos_a_ler = ["1", "2"] if tipo == "3" else [tipo]
-            requerimentos = []
-            for tipo_atual in tipos_a_ler:
-                requerimentos.extend(ler_requerimentos_do_tipo(page, tipo_atual))
-            log_info(f"Total de requerimentos lidos: {len(requerimentos)}.")
-
-            # No modo específico, o usuário escolhe um único requerimento da lista lida
-            if somente_anexos:
-                escolhido = obter_requerimento(requerimentos)
-                if escolhido is None:
-                    browser.close()
+                tipo = obter_tipo()
+                if tipo is None:
                     return
-                requerimentos = [escolhido]
 
-            log_info(SEPARADOR_LINHA)
-            log_info("🤖 DOWNLOAD CERTIFICA - ANEXOS")
-            log_info(SEPARADOR_LINHA)
-            log_info(f"🔎 {len(requerimentos)} requerimentos encontrados nas listas")
+                escopo = obter_escopo()
+                if escopo is None:
+                    return
+                somente_anexos = escopo == "E"
 
-            # Como no SCH, requerimentos já concluídos no download_status.json são pulados
-            pendentes = set(obter_requerimentos_pendentes([r["num_req"] for r in requerimentos]))
-            requerimentos = [r for r in requerimentos if r["num_req"] in pendentes]
-            if somente_anexos and not requerimentos:
-                log_info("✅ O requerimento escolhido já consta como baixado em download_status.json.")
+                # "Todos" lê primeiro os retornos para estudo (1) e depois os em análise (2)
+                tipos_a_ler = ["1", "2"] if tipo == "3" else [tipo]
+                requerimentos: List[Dict[str, str]] = []
+                for tipo_atual in tipos_a_ler:
+                    requerimentos.extend(ler_requerimentos_do_tipo(page, tipo_atual))
+                log_info(f"Total de requerimentos lidos: {len(requerimentos)}.")
 
-            if requerimentos:
-                log_info(f"⏳ {len(requerimentos)} requerimento(s) serão processados")
+                # No modo específico, o usuário escolhe um único requerimento da lista lida
+                if somente_anexos:
+                    escolhido = obter_requerimento(requerimentos)
+                    if escolhido is None:
+                        return
+                    requerimentos = [escolhido]
 
-            # Para cada requerimento: cria a pasta (ou renomeia, como no SCH), lê a página e grava o JSON
-            for indice, requerimento in enumerate(requerimentos, start=1):
                 log_info(SEPARADOR_LINHA)
-                log_info(f"▶️  Requerimento {indice}: {requerimento['num_req']}")
+                log_info("🤖 DOWNLOAD CERTIFICA - ANEXOS")
                 log_info(SEPARADOR_LINHA)
-                try:
-                    processado = processar_requerimento_certifica(
-                        page, requerimento, somente_anexos
-                    )
-                    if processado and ao_concluir_requerimento:
-                        try:
-                            ao_concluir_requerimento(requerimento["num_req"])
-                        except Exception as e:
-                            log_erro(
-                                f"Erro ao analisar requerimento "
-                                f"{requerimento.get('num_req')}: {str(e)}"
-                            )
-                except Exception as e:
-                    log_erro(f"Erro ao processar requerimento {requerimento.get('num_req')}: {str(e)[:100]}")
-                    marcar_requerimento_com_erro(requerimento.get("num_req"), str(e)[:200])
+                log_info(f"🔎 {len(requerimentos)} requerimentos encontrados nas listas")
 
-            log_info(SEPARADOR_LINHA)
-            log_info("✅ PROCESSAMENTO CONCLUÍDO!")
-            log_info(SEPARADOR_LINHA)
+                # Como no SCH, requerimentos já concluídos no download_status.json são pulados
+                pendentes = set(obter_requerimentos_pendentes([r["num_req"] for r in requerimentos]))
+                requerimentos = [r for r in requerimentos if r["num_req"] in pendentes]
+                if somente_anexos and not requerimentos:
+                    log_info("✅ O requerimento escolhido já consta como baixado em download_status.json.")
 
-            if aguardar_enter:
-                # Mantém o navegador aberto até o usuário confirmar
-                log_info("Pressione ENTER para encerrar...")
-                input()
-            if not browser.is_closed():
-                browser.close()
+                if requerimentos:
+                    log_info(f"⏳ {len(requerimentos)} requerimento(s) serão processados")
+
+                # Para cada requerimento: cria a pasta (ou renomeia, como no SCH), lê a página e grava o JSON
+                for indice, requerimento in enumerate(requerimentos, start=1):
+                    log_info(SEPARADOR_LINHA)
+                    num_req = requerimento["num_req"]
+                    log_info(f"▶️  Requerimento {indice}: {num_req}")
+                    log_info(SEPARADOR_LINHA)
+                    try:
+                        processado = processar_requerimento_certifica(
+                            page, requerimento, somente_anexos
+                        )
+                        if processado and ao_concluir_requerimento:
+                            try:
+                                ao_concluir_requerimento(num_req)
+                            except Exception as e:
+                                log_erro(
+                                    f"Erro ao analisar requerimento "
+                                    f"{num_req}: {str(e)}"
+                                )
+                    except Exception as e:
+                        log_erro(f"Erro ao processar requerimento {num_req}: {str(e)[:100]}")
+                        marcar_requerimento_com_erro(num_req, str(e)[:200])
+
+                if ao_finalizar_ciclo:
+                    ao_finalizar_ciclo(page, requerimentos)
+
+                log_info(SEPARADOR_LINHA)
+                log_info("✅ PROCESSAMENTO CONCLUÍDO!")
+                log_info(SEPARADOR_LINHA)
+
+                if aguardar_enter:
+                    # Mantém o navegador aberto até o usuário confirmar
+                    log_info("Pressione ENTER para encerrar...")
+                    input()
+            finally:
+                if not browser.is_closed():
+                    browser.close()
     except Exception as e:
         log_erro(f"Erro no download do Certifica: {str(e)}")

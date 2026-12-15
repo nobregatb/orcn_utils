@@ -17,7 +17,7 @@ from core.downloader_certifica import (
     preencher_exigencias_certifica_auto,
 )
 from core.menu import exibir_menu
-from core.utils import atualizar_status_requerimentos_excel
+from core.utils import processar_requerimentos_excel
 
 
 class MenuAutoTest(unittest.TestCase):
@@ -71,46 +71,56 @@ class ExtrairSituacaoExigenciasTest(unittest.TestCase):
 
 
 class AtualizarSituacaoPlanilhaTest(unittest.TestCase):
-    def test_atualiza_somente_linhas_do_dia(self):
+    def test_acrescenta_situacao_sem_alterar_linhas_existentes(self):
         with tempfile.TemporaryDirectory() as diretorio:
             caminho_excel = Path(diretorio) / "ORCN.xlsx"
+            pasta_req = Path(diretorio) / "_26.12345"
+            pasta_req.mkdir()
+            (pasta_req / "26.12345.json").write_text(
+                json.dumps({"requerimento": {"num_req": "26.12345"}}),
+                encoding="utf-8",
+            )
             workbook = Workbook()
             planilha = workbook.active
             planilha.title = "Requerimentos-Análise"
-            planilha.cell(row=1, column=2, value="Nº do Requerimento")
-            planilha.cell(row=1, column=9, value="Data")
-            planilha.cell(row=1, column=10, value="Situação")
-            planilha.cell(row=2, column=2, value="26.12345")
-            planilha.cell(row=2, column=9, value=date.today())
-            planilha.cell(row=2, column=10, value=None)
-            planilha.cell(row=3, column=2, value="26.12345")
-            planilha.cell(row=3, column=9, value=date.today() - timedelta(days=1))
-            planilha.cell(row=3, column=10, value="Situação antiga")
-            planilha.cell(row=4, column=2, value="12345/26")
-            planilha.cell(row=4, column=9, value=date.today())
+            planilha.append([f"Coluna {coluna}" for coluna in range(1, 12)])
+            planilha.append(["Simplificada", "26.12345", None, None, None, None,
+                            None, None, date.today(), "Situação antiga", "Observação"])
+            planilha.append(["Simplificada", "26.12345", None, None, None, None,
+                            None, None, date.today() - timedelta(days=1), None, None])
+            outra = workbook.create_sheet("Outra")
+            outra["A1"] = "Preservado"
             workbook.save(caminho_excel)
             workbook.close()
 
-            with patch("core.utils.EXCEL_PATH", str(caminho_excel)):
-                with patch("core.utils.EXCEL_SHEET_NAME", "Requerimentos-Análise"):
-                    atualizar_status_requerimentos_excel(
-                        {"26.12345": "Exigência:\n1. Corrigir o RACT."}
-                    )
+            with patch("core.utils.EXCEL_PATH", str(caminho_excel)), patch(
+                "core.utils.EXCEL_SHEET_NAME", "Requerimentos-Análise"
+            ), patch("core.utils.REQUERIMENTOS_PATH", str(diretorio)):
+                processar_requerimentos_excel("26.12345")
+                processar_requerimentos_excel(
+                    "26.12345", situacao="Exigência:\n1. Corrigir o RACT."
+                )
+                processar_requerimentos_excel(
+                    "26.12345", situacao="Exigência:\n1. Corrigir o RACT."
+                )
+                processar_requerimentos_excel("26.12345", situacao="Em aprovação")
+                processar_requerimentos_excel(
+                    "26.12345", situacao="Exigência:\n1. Corrigir o RACT."
+                )
 
             workbook = load_workbook(caminho_excel)
             planilha = workbook["Requerimentos-Análise"]
-            self.assertEqual(
-                planilha.cell(row=2, column=10).value,
-                "Exigência:\n1. Corrigir o RACT.",
-            )
-            self.assertEqual(
-                planilha.cell(row=3, column=10).value,
-                "Situação antiga",
-            )
-            self.assertEqual(
-                planilha.cell(row=4, column=10).value,
-                "Exigência:\n1. Corrigir o RACT.",
-            )
+            self.assertEqual(planilha.max_row, 6)
+            self.assertEqual(planilha.cell(row=2, column=10).value, "Situação antiga")
+            self.assertEqual(planilha.cell(row=2, column=11).value, "Observação")
+            self.assertIsNone(planilha.cell(row=3, column=10).value)
+            self.assertEqual(planilha.cell(row=4, column=2).value, "26.12345")
+            self.assertEqual(planilha.cell(row=4, column=10).value,
+                             "Exigência:\n1. Corrigir o RACT.")
+            self.assertEqual(planilha.cell(row=5, column=10).value, "Em aprovação")
+            self.assertEqual(planilha.cell(row=6, column=10).value,
+                             "Exigência:\n1. Corrigir o RACT.")
+            self.assertEqual(workbook["Outra"]["A1"].value, "Preservado")
             workbook.close()
 
 
@@ -140,7 +150,7 @@ class AnalisarRequerimentoAutoTest(unittest.TestCase):
             ) as analisar:
                 self.assertTrue(analisador.analisar_requerimento_auto("00001/26"))
 
-        processar_excel.assert_called_once_with("26.00001")
+        processar_excel.assert_not_called()
         analisar.assert_called_once_with("26.00001")
         self.assertEqual(analisador.resultados_analise, [resultado])
 
@@ -163,12 +173,19 @@ class AnalisarRequerimentoAutoTest(unittest.TestCase):
                 for numero in ("26.00002", "25.99999", "26.00001")
             ]
             with patch("core.analyzer.carregar_log_downloads", return_value={}), patch(
-                "core.analyzer.atualizar_status_requerimentos_excel"
-            ), patch.object(
+                "core.analyzer.processar_requerimentos_excel"
+            ) as processar_excel, patch.object(
                 analisador, "_compilar_latex_para_pdf", side_effect=lambda caminho: caminho
             ):
                 analisador.finalizar_analise_auto()
 
+            self.assertEqual(
+                processar_excel.call_args_list,
+                [
+                    call(numero, situacao=analisador.status_por_requerimento[numero])
+                    for numero in ("25.99999", "26.00001", "26.00002")
+                ],
+            )
             relatorio = next(Path(diretorio).glob("relatorio_analise_*.tex"))
             texto = relatorio.read_text(encoding="utf-8")
             secoes = [

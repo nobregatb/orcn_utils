@@ -714,15 +714,15 @@ def validar_caminho_diretorio(caminho: Union[str, Path]) -> bool:
 # FUNÇÕES DE REQUERIMENTOS E EXCEL
 # ================================
 
-def processar_requerimentos_excel(num_req: str) -> None:
+def processar_requerimentos_excel(num_req: str, situacao: Optional[str] = None) -> None:
     """
     Processa requerimentos para atualização da planilha Excel ORCN.
 
-    Lê arquivos JSON de requerimentos e atualiza a planilha Excel se o número
-    do requerimento não existir na coluna B da aba "Requerimentos-Análise".
+    Lê os JSONs e acrescenta linhas sem alterar registros existentes.
 
     Args:
         num_req (str): Número do requerimento no formato "xx.xxxxx" ou "*" para todos
+        situacao: Situação da análise para a coluna J, quando disponível
 
     Raises:
         ImportError: Se pandas ou openpyxl não estiverem disponíveis
@@ -746,7 +746,10 @@ def processar_requerimentos_excel(num_req: str) -> None:
         #log_info(f"Planilha carregada com {len(df)} linhas")
 
         # Comparar os dados de B a I para permitir novo registro em outra data
-        linhas_existentes = list(df.iloc[:, 1:9].itertuples(index=False, name=None))
+        linhas_existentes = [
+            linha + (None,) * (9 - len(linha))
+            for linha in df.iloc[:, 1:10].itertuples(index=False, name=None)
+        ]
         data_processamento = datetime.now().date()
 
         # Determinar quais requerimentos processar
@@ -803,25 +806,39 @@ def processar_requerimentos_excel(num_req: str) -> None:
                 )
 
                 if nova_linha:
-                    linha_duplicada = any(
-                        all(
-                            _normalizar_valor_excel(valor_existente)
-                            == _normalizar_valor_excel(nova_linha[indice + 1])
-                            for indice, valor_existente in enumerate(linha_existente[:7])
+                    if situacao is not None:
+                        nova_linha[TAB_REQUERIMENTOS['status']] = situacao
+
+                    if situacao is None:
+                        linha_duplicada = any(
+                            _dados_excel_iguais(linha, nova_linha, data_processamento)
+                            for linha in linhas_existentes
                         )
-                        and _normalizar_data_excel(linha_existente[7]) == data_processamento
-                        for linha_existente in linhas_existentes
-                    )
+                    else:
+                        # Compara apenas o registro mais recente do requerimento para preservar mudanças de situação.
+                        ultima_linha = next(
+                            (linha for linha in reversed(linhas_existentes)
+                             if _normalizar_valor_excel(linha[0])
+                             == _normalizar_valor_excel(nova_linha[1])),
+                            None,
+                        )
+                        linha_duplicada = (
+                            ultima_linha is not None
+                            and _dados_excel_iguais(ultima_linha, nova_linha, data_processamento)
+                            and _normalizar_valor_excel(ultima_linha[8])
+                            == _normalizar_valor_excel(situacao)
+                        )
                     if linha_duplicada:
                         log_info(
                             f"Requerimento {req} já existe na planilha com os mesmos dados "
-                            "e a data de hoje"
+                            "e a data de hoje" + (" e situação" if situacao is not None else "")
                         )
                         requerimentos_ja_existentes.append(req)
                         continue
 
                     # Armazenar linha para adicionar no Excel
                     novas_linhas_para_excel.append(nova_linha)
+                    linhas_existentes.append(tuple(nova_linha[1:10]))
                     requerimentos_adicionados.append(req)
                     #log_info(f"Requerimento {req} preparado para adição à planilha")
                 else:
@@ -868,52 +885,6 @@ def processar_requerimentos_excel(num_req: str) -> None:
 
     except Exception as e:
         log_info(f"Erro ao processar planilha: {e}")
-
-
-def atualizar_status_requerimentos_excel(status_por_requerimento: Dict[str, str]) -> None:
-    """Atualiza a coluna J das linhas de hoje com a situação de cada requerimento."""
-    if not status_por_requerimento:
-        return
-
-    wb = load_workbook(EXCEL_PATH)
-    try:
-        ws = wb[EXCEL_SHEET_NAME]
-        hoje = datetime.now().date()
-        atualizados = 0
-        situacoes_normalizadas = {}
-        for numero, status in status_por_requerimento.items():
-            numero = _normalizar_valor_excel(numero)
-            if "/" in numero:
-                numero, ano = numero.split("/", 1)
-                numero = f"{ano}.{numero}"
-            situacoes_normalizadas[numero] = status
-
-        for linha in range(2, ws.max_row + 1):
-            numero_requerimento = _normalizar_valor_excel(
-                ws.cell(row=linha, column=TAB_REQUERIMENTOS['num_req'] + 1).value
-            )
-            if "/" in numero_requerimento:
-                numero, ano = numero_requerimento.split("/", 1)
-                numero_requerimento = f"{ano}.{numero}"
-            status = situacoes_normalizadas.get(numero_requerimento)
-            data_processamento = _normalizar_data_excel(
-                ws.cell(row=linha, column=TAB_REQUERIMENTOS['data'] + 1).value
-            )
-            if status is not None and data_processamento == hoje:
-                ws.cell(
-                    row=linha,
-                    column=TAB_REQUERIMENTOS['status'] + 1,
-                    value=status,
-                )
-                atualizados += 1
-
-        if atualizados:
-            wb.save(EXCEL_PATH)
-            log_info(f"Situação atualizada na planilha para {atualizados} linha(s).")
-        else:
-            log_erro("Nenhuma linha de hoje correspondente foi encontrada na planilha.")
-    finally:
-        wb.close()
 
 
 def _converter_para_excel(valor: Any) -> Any:
@@ -963,6 +934,15 @@ def _normalizar_data_excel(valor: Any) -> Optional[date]:
         except ValueError:
             return None
     return valor if isinstance(valor, date) else None
+
+
+def _dados_excel_iguais(linha_existente: tuple, nova_linha: List[Any], data_processamento: date) -> bool:
+    """Compara os dados de B a H e a data de processamento."""
+    return all(
+        _normalizar_valor_excel(valor)
+        == _normalizar_valor_excel(nova_linha[indice + 1])
+        for indice, valor in enumerate(linha_existente[:7])
+    ) and _normalizar_data_excel(linha_existente[7]) == data_processamento
 
 
 def _mapear_dados_json_para_excel(

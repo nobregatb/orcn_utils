@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from core.utils import (
     extrair_normas_por_padrao, processar_requerimentos_excel, extract_pdf_content_from_ocr,
-    carregar_json_com_fallback, atualizar_status_requerimentos_excel
+    carregar_json_com_fallback
 )
 from core.log_print import log_info, log_erro, log_erro_critico
 from core.const import (
@@ -4535,7 +4535,6 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 f"{numero_requerimento}"
             )
         numero_pasta = f"{partes_numero[1]}.{partes_numero[0]}"
-        processar_requerimentos_excel(numero_pasta)
         resultado = self._analisar_requerimento_individual(numero_pasta)
         if not resultado:
             return False
@@ -4543,7 +4542,7 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
         return True
 
     def finalizar_analise_auto(self) -> None:
-        """Gera um relatório consolidado e atualiza a coluna Situação do ciclo Auto."""
+        """Gera um relatório consolidado e acrescenta os resultados à planilha."""
         if not self.resultados_analise:
             log_info("Nenhum requerimento foi analisado no ciclo Auto.")
             return
@@ -4585,10 +4584,13 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 for resultado in self.resultados_analise
             }
             if numeros_analisados.issubset(self.status_por_requerimento):
-                atualizar_status_requerimentos_excel(self.status_por_requerimento)
+                for numero in sorted(numeros_analisados):
+                    processar_requerimentos_excel(
+                        numero, situacao=self.status_por_requerimento[numero]
+                    )
             else:
                 log_erro(
-                    "Não foi possível atualizar a coluna Situação: "
+                    "Não foi possível acrescentar as situações à planilha: "
                     "faltam seções de exigências no relatório."
                 )
 

@@ -240,6 +240,22 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
         )
         self.assertEqual(sem_regra, [])
 
+    def test_divergencia_especificacoes_ignora_todos_os_subitens(self):
+        situacao = (
+            "Exigência:\n"
+            "1. Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s).\n"
+            "  – Primeira divergência.\n"
+            "  – Segunda divergência."
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            ["Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s)."],
+        )
+        self.assertEqual(sem_regra, [])
+
     def test_reconhece_exigencia_de_cnpj_do_solicitante_apos_a_atual(self):
         situacao = (
             "Exigência:\n"
@@ -488,6 +504,24 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
                 '4. Informar o número do CPNJ do Solicitante no CCT com o formato '
                 '"CNPJ: XX.XXX.XXX/XXXX-XX".',
             ],
+            [
+                "Pedido de informação INFORMATIVA "
+                "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+                "– Subitem de teste.",
+                "Características Técnicas erradas "
+                "2. Registrar explicitamente no RACT a avaliação da conformidade, ou a "
+                "não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                "– Ato nº 1234, de 1º de janeiro de 2024 - Outro requisito transversal.",
+                "Documento com informação inconsistente "
+                "3. No caso de dispensa de ensaios de SAR - previstos no Ato nº 17865, "
+                "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
+                "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT.",
+                "Características Técnicas erradas "
+                '4. Informar o número do CPNJ do Solicitante no CCT com o formato '
+                '"CNPJ: XX.XXX.XXX/XXXX-XX".',
+                "Características Técnicas erradas "
+                "5. Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s).",
+            ],
         ]
         combos = MagicMock()
         combos.count.return_value = 0
@@ -544,7 +578,10 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
             "de 30 de dezembro de 2023 - observar o Ato nº 4083, especificamente "
             "no item 6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT.\n"
             '4. Informar o número do CPNJ do Solicitante no CCT com o formato '
-            '"CNPJ: XX.XXX.XXX/XXXX-XX".'
+            '"CNPJ: XX.XXX.XXX/XXXX-XX".\n'
+            "5. Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s).\n"
+            "  – Primeira divergência.\n"
+            "  – Segunda divergência."
         )
         resultados_analise = [
             {
@@ -580,14 +617,15 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
             )
 
         self.assertEqual(page.goto.call_args.args[0], "url-1")
-        self.assertEqual(motivo.wait_for.call_count, 4)
-        self.assertEqual(documento.wait_for.call_count, 4)
+        self.assertEqual(motivo.wait_for.call_count, 5)
+        self.assertEqual(documento.wait_for.call_count, 5)
         self.assertEqual(
             motivo.select_option.call_args_list,
             [
                 call(label="Características Técnicas erradas"),
                 call(label="Características Técnicas erradas"),
                 call(label="Documento com informação inconsistente"),
+                call(label="Características Técnicas erradas"),
                 call(label="Características Técnicas erradas"),
             ],
         )
@@ -597,6 +635,7 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
                 call(label="-- Selecione --"),
                 call(label="Relatorio_RACT.pdf"),
                 call(label="Certificado_123.pdf"),
+                call(label="-- Selecione --"),
                 call(label="-- Selecione --"),
             ],
         )
@@ -621,9 +660,10 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
                     'Informar o número do CPNJ do Solicitante no CCT com o formato '
                     '"CNPJ: XX.XXX.XXX/XXXX-XX".'
                 ),
+                call("Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s)."),
             ],
         )
-        self.assertEqual(botao_salvar.click.call_count, 4)
+        self.assertEqual(botao_salvar.click.call_count, 5)
         self.assertFalse(
             any(
                 chamada.args[0] == "button"

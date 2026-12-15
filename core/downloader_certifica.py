@@ -43,6 +43,9 @@ PREFIXO_EXIGENCIA_DISPENSA_SAR = (
     "de dezembro de 2023 - observar o Ato nº 4083, especificamente no item "
     "6.6.8.3. Basta copiar e colar a opção de texto pertinente no CCT."
 )
+PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES = (
+    "Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s)."
+)
 SUBITEM_RACT_CIBERSEGURANCA_2436 = (
     "Ato nº 2436, de 7 de março de 2023 - Requisitos mínimos mandatórios de "
     "segurança cibernética para avaliação da conformidade de equipamentos CPE "
@@ -52,6 +55,7 @@ PREFIXOS_EXIGENCIAS_COM_FORMULARIO = (
     PREFIXO_EXIGENCIA_ESPECIFICACOES,
     PREFIXO_EXIGENCIA_RACT,
     PREFIXO_EXIGENCIA_DISPENSA_SAR,
+    PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES,
     (
         "O e-mail certificacao@anatel.gov.br não é válido, deve-se informar "
         "um e-mail do próprio fabricante no respectivo cadastro no Certifica"
@@ -326,13 +330,18 @@ def extrair_exigencias_especificacoes_auto(
         texto_titulo = " ".join(
             re.sub(r"^\d+\.\s+", "", titulo, count=1).split()
         )
+        exigencia_divergencia_especificacoes = texto_titulo.casefold().startswith(
+            PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES.casefold()
+        )
         if not any(
             texto_titulo.casefold().startswith(prefixo.casefold())
             for prefixo in PREFIXOS_EXIGENCIAS_COM_FORMULARIO
         ):
             sem_regra.append(titulo)
             continue
-        if subitens:
+        if exigencia_divergencia_especificacoes:
+            descricoes.append(texto_titulo)
+        elif subitens:
             descricoes.extend(
                 f"{texto_titulo}\n{' '.join(subitem.split())}"
                 for subitem in subitens

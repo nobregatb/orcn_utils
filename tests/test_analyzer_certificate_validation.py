@@ -181,7 +181,7 @@ class ValidarCamposCertificadoTest(unittest.TestCase):
                     {},
                 )
 
-    def test_cnpj_do_solicitante_aceita_soft_hyphen_extraido_do_pdf(self):
+    def test_cnpj_do_solicitante_exige_pontuacao_exata(self):
         dados_requerimento = {
             "solicitante": {"CPF/CPNJ Solicitante": "02.263.430/0001-21"},
         }
@@ -189,17 +189,20 @@ class ValidarCamposCertificadoTest(unittest.TestCase):
         self.assertEqual(
             _validar_campos_cadastrais(
                 dados_requerimento,
-                "CNPJ: 02.263.430/0001\u00ad21",
+                "CNPJ: 02.263.430/0001-21",
             ),
             {},
         )
-        self.assertEqual(
-            _validar_campos_cadastrais(
-                dados_requerimento,
-                "CNPJ: 02.263.430/0001\u00ad22",
-            ),
-            {"solicitante": ["CPF/CPNJ Solicitante"]},
-        )
+        for texto_cct in (
+            "CNPJ: 02263430000121",
+            "CNPJ: 02.263.430/0001\u00ad21",
+            "CNPJ: 02.263.430/0001–21",
+        ):
+            with self.subTest(texto_cct=texto_cct):
+                self.assertEqual(
+                    _validar_campos_cadastrais(dados_requerimento, texto_cct),
+                    {"solicitante": ["CPF/CPNJ Solicitante"]},
+                )
 
     def test_ignora_campos_vazios_e_compara_valores_literalmente(self):
         dados_requerimento = {

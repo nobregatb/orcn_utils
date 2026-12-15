@@ -218,9 +218,8 @@ def _validar_campos_cadastrais(
 
     def valor_cadastral_encontrado(campo: str, valor: str) -> bool:
         digitos = re.sub(r"\D", "", valor)
-        if len(digitos) == 14 and (
-            campo == "CNPJ" or campo == "CPF/CPNJ Solicitante"
-        ):
+        # Somente o CNPJ do fabricante ignora diferenças de pontuação no CCT.
+        if len(digitos) == 14 and campo == "CNPJ":
             padrao_cnpj = r"(?<!\d)" + r"\W*".join(digitos) + r"(?!\d)"
             return re.search(padrao_cnpj, texto_cct) is not None
         return valor in texto_cct

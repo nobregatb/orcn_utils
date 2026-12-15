@@ -3353,6 +3353,11 @@ class AnalisadorRequerimentos:
                     f"{quantidade} no Certifica não consta(m) no CCT - "
                     "favor verificar/corrigir, nos termos do item 6.6.8.1. do Ato nº 4083, de 31 de julho de 2020.\n"
                 )
+                if bloco == "solicitante" and "CPF/CPNJ Solicitante" in campos:
+                    secao_latex += (
+                        "    \\item Informar o número do CPNJ do Solicitante "
+                        'no CCT com o formato "CNPJ: XX.XXX.XXX/XXXX-XX".\n'
+                    )
             for exigencia_normativo in exigencias_validacao_normativos:
                 secao_latex += f"    \\item {escapar_latex(exigencia_normativo)}\n"
             # Incluir normas revogadas apenas se estiverem no CCT

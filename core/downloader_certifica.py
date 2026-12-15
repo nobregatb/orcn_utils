@@ -57,6 +57,7 @@ PREFIXOS_EXIGENCIAS_COM_FORMULARIO = (
         "um e-mail do próprio fabricante no respectivo cadastro no Certifica"
     ),
     "Informar nome(s) do(s) modelo(s) conforme CCT",
+    'Informar o número do CPNJ do Solicitante no CCT com o formato "CNPJ:',
 )
 
 

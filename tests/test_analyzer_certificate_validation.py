@@ -261,6 +261,33 @@ class ValidarCamposCertificadoTest(unittest.TestCase):
         self.assertNotIn('"Nome/Razão Social"', secao)
         self.assertNotIn('"Nome" do Laboratório', secao)
 
+    def test_exigencia_de_cnpj_do_solicitante_segue_a_pendencia_original(self):
+        secao = AnalisadorRequerimentos._construir_secao_exigencias(
+            dados_requerimento={},
+            cct_contem_ipv6=False,
+            cct_contem_produto_nao_acabado=False,
+            cct_contem_palavra_vinculado=False,
+            caracteristicas_nao_conformes=[],
+            cct_desobriga_sar=True,
+            campos_cadastrais_nao_encontrados={
+                "solicitante": ["CPF/CPNJ Solicitante"],
+            },
+        )
+
+        exigencia_solicitante = (
+            r'\item "CPF/CPNJ Solicitante" do Solicitante '
+            "informado(s) no Certifica não consta(m) no CCT - favor verificar/corrigir, "
+            "nos termos do item 6.6.8.1. do Ato nº 4083, de 31 de julho de 2020."
+        )
+        exigencia_cnpj_solicitante = (
+            r'\item Informar o número do CPNJ do Solicitante no CCT com o formato '
+            '"CNPJ: XX.XXX.XXX/XXXX-XX".'
+        )
+        self.assertLess(
+            secao.index(exigencia_solicitante),
+            secao.index(exigencia_cnpj_solicitante),
+        )
+
 
 class ValidarExigenciaEscopoFrequenciasTest(unittest.TestCase):
     def test_substitui_violacao_de_escopo_e_consolida_duplicatas(self):

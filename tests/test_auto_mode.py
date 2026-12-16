@@ -256,6 +256,202 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
         )
         self.assertEqual(sem_regra, [])
 
+    def test_confirmar_nome_comercial_usa_todo_o_texto_da_exigencia(self):
+        situacao = (
+            "Exigência:\n"
+            '1. Confirmar o nome comercial do(s) modelo(s) como sendo "Modelo A" '
+            "ou corrigir informação cadastrada no sistema.\n"
+            "2. Confirmar o nome comercial do(s) modelo(s) como sendo:\n"
+            "  – Modelo B\n"
+            "  – Modelo C"
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                'Confirmar o nome comercial do(s) modelo(s) como sendo "Modelo A" '
+                "ou corrigir informação cadastrada no sistema.",
+                "Confirmar o nome comercial do(s) modelo(s) como sendo:\n"
+                "– Modelo B\n"
+                "– Modelo C",
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_informar_data_usa_todo_o_texto_da_exigencia(self):
+        situacao = (
+            "Exigência:\n"
+            '1. Informar "Data de Emissão do CCT" conforme CCT.\n'
+            '2. Informar "Data de Validade do Certificado" conforme CCT.\n'
+            '3. Informar "Data de Emissão do CCT" conforme CCT:\n'
+            "  – Data indicada no certificado.\n"
+            "  – Conferir também a data de validade."
+        )
+
+        descricoes, sem_regra = extrair_exigencias_especificacoes_auto(situacao)
+
+        self.assertEqual(
+            descricoes,
+            [
+                'Informar "Data de Emissão do CCT" conforme CCT.',
+                'Informar "Data de Validade do Certificado" conforme CCT.',
+                'Informar "Data de Emissão do CCT" conforme CCT:\n'
+                "– Data indicada no certificado.\n"
+                "– Conferir também a data de validade.",
+            ],
+        )
+        self.assertEqual(sem_regra, [])
+
+    def test_numero_certificado_divergente_gera_exigencia_para_cct_e_ract(self):
+        page = MagicMock()
+        painel = MagicMock()
+        aba_exigencias = MagicMock()
+        botao_incluir = MagicMock()
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        descricao_exigencia = (
+            "O Número do Certificado (CCT) informado no Certifica não "
+            "corresponde ao número que consta no CCT anexo ao requerimento. "
+            "Favor verificar e realizar os ajustes devidos."
+        )
+        linha_cct = (
+            "Características Técnicas erradas Certificado_123.pdf "
+            f"{descricao_exigencia}"
+        )
+        linha_ract = (
+            "Características Técnicas erradas Relatorio_RACT.pdf "
+            f"{descricao_exigencia}"
+        )
+        linhas.all_inner_texts.side_effect = [
+            [],
+            [linha_cct],
+            [linha_cct, linha_ract],
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 2
+        motivo = MagicMock()
+        documento = MagicMock()
+        combos.nth.side_effect = lambda indice: [motivo, documento][indice]
+        documento.locator.return_value.all_text_contents.return_value = [
+            "-- Selecione --",
+            "Certificado_123.pdf",
+            "Relatorio_RACT.pdf",
+        ]
+        descricao = MagicMock()
+
+        page.get_by_role.side_effect = lambda role, **kwargs: (
+            aba_exigencias if role == "tab" else painel
+        )
+
+        def obter_controle_painel(role, **kwargs):
+            if role == "button" and kwargs.get("name") == "Incluir":
+                return botao_incluir
+            if role == "button" and kwargs.get("name") == "Salvar":
+                return botao_salvar
+            if role == "combobox":
+                return combos
+            if role == "textbox":
+                return descricao
+            if role == "row":
+                return linhas
+            raise AssertionError(f"Controle inesperado: {role} {kwargs}")
+
+        painel.get_by_role.side_effect = obter_controle_painel
+        resultados_analise = [
+            {
+                "numero_requerimento": "26.00001",
+                "documentos_analisados": [
+                    {
+                        "tipo": "cct",
+                        "nome_arquivo": (
+                            "[CCT - Certificado de Conformidade Técnica]"
+                            "[2026.01.01 00h00m00s]"
+                            "[Certificado_123 - Análise técnica].pdf"
+                        ),
+                    },
+                    {
+                        "tipo": "ract",
+                        "nome_arquivo": (
+                            "[RACT - Relatório de Avaliação da Conformidade Técnica]"
+                            "[2026.01.01 00h00m00s]"
+                            "[Relatorio_RACT - análise técnica].pdf"
+                        ),
+                    },
+                ],
+            }
+        ]
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_info"), patch(
+            "core.downloader_certifica.log_erro"
+        ) as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": f"Exigência:\n1. {descricao_exigencia}"},
+                resultados_analise,
+            )
+
+        log_erro.assert_not_called()
+        self.assertEqual(botao_incluir.click.call_count, 2)
+        self.assertEqual(botao_salvar.click.call_count, 2)
+        self.assertEqual(
+            motivo.select_option.call_args_list,
+            [
+                call(label="Características Técnicas erradas"),
+                call(label="Características Técnicas erradas"),
+            ],
+        )
+        self.assertEqual(
+            documento.select_option.call_args_list,
+            [
+                call(label="Certificado_123.pdf"),
+                call(label="Relatorio_RACT.pdf"),
+            ],
+        )
+        self.assertEqual(
+            descricao.fill.call_args_list,
+            [call(descricao_exigencia), call(descricao_exigencia)],
+        )
+        log_erro.assert_not_called()
+
+    def test_numero_certificado_divergente_requer_cct_e_ract_analisados(self):
+        page = MagicMock()
+        descricao = (
+            "O Número do Certificado (CCT) informado no Certifica não "
+            "corresponde ao número que consta no CCT anexo ao requerimento. "
+            "Favor verificar e realizar os ajustes devidos."
+        )
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_erro") as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": f"Exigência:\n1. {descricao}"},
+                [
+                    {
+                        "numero_requerimento": "26.00001",
+                        "documentos_analisados": [
+                            {
+                                "tipo": "cct",
+                                "nome_arquivo": "Certificado_123.pdf",
+                            }
+                        ],
+                    }
+                ],
+            )
+
+        page.goto.assert_not_called()
+        log_erro.assert_called_once()
+        self.assertIn("tanto o CCT quanto o RACT", log_erro.call_args.args[0])
+
     def test_reconhece_exigencia_de_cnpj_do_solicitante_apos_a_atual(self):
         situacao = (
             "Exigência:\n"
@@ -451,6 +647,162 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
                     )
 
                 page.goto.assert_not_called()
+
+    def test_tenta_novamente_e_continua_apos_falha_de_uma_exigencia(self):
+        page = MagicMock()
+        painel = MagicMock()
+        aba_exigencias = MagicMock()
+        botao_incluir = MagicMock()
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        linhas.all_inner_texts.side_effect = [
+            [],
+            [],
+            [],
+            [
+                "Características Técnicas erradas "
+                "2. Informar nome(s) do(s) modelo(s) conforme CCT."
+            ],
+        ]
+        botao_incluir.click.side_effect = [
+            RuntimeError("falha temporária"),
+            RuntimeError("falha persistente"),
+            None,
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 2
+        motivo = MagicMock()
+        documento = MagicMock()
+        combos.nth.side_effect = lambda indice: [motivo, documento][indice]
+        descricao = MagicMock()
+
+        page.get_by_role.side_effect = lambda role, **kwargs: (
+            aba_exigencias if role == "tab" else painel
+        )
+
+        def obter_controle_painel(role, **kwargs):
+            if role == "button" and kwargs.get("name") == "Incluir":
+                return botao_incluir
+            if role == "button" and kwargs.get("name") == "Salvar":
+                return botao_salvar
+            if role == "combobox":
+                return combos
+            if role == "textbox":
+                return descricao
+            if role == "row":
+                return linhas
+            raise AssertionError(f"Controle inesperado: {role} {kwargs}")
+
+        painel.get_by_role.side_effect = obter_controle_painel
+        situacao = (
+            "Exigência:\n"
+            "1. Incluir no campo Produto | Especificações Adicionais a informação:\n"
+            "  – Subitem a cadastrar.\n"
+            "2. Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch(
+            "core.downloader_certifica.MAX_TENTATIVAS_EXIGENCIA_CERTIFICA",
+            2,
+        ), patch("core.downloader_certifica.log_info"), patch(
+            "core.downloader_certifica.log_erro"
+        ) as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+            )
+
+        self.assertEqual(page.goto.call_count, 3)
+        self.assertEqual(botao_incluir.click.call_count, 3)
+        botao_salvar.click.assert_called_once()
+        descricao.fill.assert_called_once_with(
+            "Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
+        log_erro.assert_called_once()
+        self.assertIn(
+            "Não foi possível cadastrar a exigência no Certifica após 2 tentativas",
+            log_erro.call_args.args[0],
+        )
+        self.assertIn(
+            "Incluir no campo Produto | Especificações Adicionais a informação:",
+            log_erro.call_args.args[0],
+        )
+
+    def test_confere_se_exigencia_foi_salva_antes_de_tentar_novamente(self):
+        page = MagicMock()
+        painel = MagicMock()
+        aba_exigencias = MagicMock()
+        botao_incluir = MagicMock()
+        botao_incluir.wait_for.side_effect = [
+            None,
+            RuntimeError("timeout após salvar"),
+            None,
+        ]
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        linhas.all_inner_texts.side_effect = [
+            [],
+            [
+                "Características Técnicas erradas "
+                "1. Informar nome(s) do(s) modelo(s) conforme CCT."
+            ],
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 2
+        motivo = MagicMock()
+        documento = MagicMock()
+        combos.nth.side_effect = lambda indice: [motivo, documento][indice]
+        descricao = MagicMock()
+
+        page.get_by_role.side_effect = lambda role, **kwargs: (
+            aba_exigencias if role == "tab" else painel
+        )
+
+        def obter_controle_painel(role, **kwargs):
+            if role == "button" and kwargs.get("name") == "Incluir":
+                return botao_incluir
+            if role == "button" and kwargs.get("name") == "Salvar":
+                return botao_salvar
+            if role == "combobox":
+                return combos
+            if role == "textbox":
+                return descricao
+            if role == "row":
+                return linhas
+            raise AssertionError(f"Controle inesperado: {role} {kwargs}")
+
+        painel.get_by_role.side_effect = obter_controle_painel
+        situacao = (
+            "Exigência:\n"
+            "1. Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_info") as log_info, patch(
+            "core.downloader_certifica.log_erro"
+        ) as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+            )
+
+        self.assertEqual(page.goto.call_count, 2)
+        botao_incluir.click.assert_called_once()
+        botao_salvar.click.assert_called_once()
+        log_erro.assert_not_called()
+        self.assertTrue(
+            any(
+                "já foi cadastrada no Certifica" in chamada.args[0]
+                for chamada in log_info.call_args_list
+            )
+        )
 
     def test_preenche_campos_mapeados_salva_e_nao_envia_a_exigencia(self):
         page = MagicMock()

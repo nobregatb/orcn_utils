@@ -3,7 +3,7 @@ import re
 import time
 from datetime import date, datetime
 from typing import Callable, Dict, List, Optional, Tuple
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Locator, Page, sync_playwright
 from core.log_print import log_info, log_erro
 from core.const import (
     CHROME_PATH, CHROME_ARGS, CERTIFICA_URL, CERTIFICA_TEXTO_LOGIN_OK, BOTOES,
@@ -18,6 +18,7 @@ from core.const import (
     CERTIFICA_CAMPOS_LABORATORIO,
     CERTIFICA_JS_LER_ABA, CERTIFICA_TIPOS_ANEXO_BAIXAR, CERTIFICA_ABA_ANEXOS,
     CERTIFICA_TEXTO_ANEXO_DESATIVADO, CERTIFICA_TIMEOUT_DOWNLOAD, CERTIFICA_TIMEOUT_GERAR_PDF,
+    MAX_TENTATIVAS_EXIGENCIA_CERTIFICA,
     CERTIFICA_JS_LER_ANEXOS, CARACTERES_INVALIDOS, SEPARADOR_LINHA,
     CERTIFICA_ABA_INFO_ADICIONAIS, CERTIFICA_ESPERA_POSTBACK_MS, FRASES
 )
@@ -46,6 +47,15 @@ PREFIXO_EXIGENCIA_DISPENSA_SAR = (
 PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES = (
     "Preencher ESPECIFICAÇÕES conforme CCT - há divergência(s)."
 )
+PREFIXO_EXIGENCIA_NOME_COMERCIAL_MODELOS = (
+    "Confirmar o nome comercial do(s) modelo(s) como sendo"
+)
+PREFIXO_EXIGENCIA_DATA_CERTIFICADO = 'Informar "Data de '
+PREFIXO_EXIGENCIA_NUMERO_CERTIFICADO_DIVERGENTE = (
+    "O Número do Certificado (CCT) informado no Certifica não corresponde "
+    "ao número que consta no CCT anexo ao requerimento. Favor verificar e "
+    "realizar os ajustes devidos."
+)
 SUBITEM_RACT_CIBERSEGURANCA_2436 = (
     "Ato nº 2436, de 7 de março de 2023 - Requisitos mínimos mandatórios de "
     "segurança cibernética para avaliação da conformidade de equipamentos CPE "
@@ -56,6 +66,9 @@ PREFIXOS_EXIGENCIAS_COM_FORMULARIO = (
     PREFIXO_EXIGENCIA_RACT,
     PREFIXO_EXIGENCIA_DISPENSA_SAR,
     PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES,
+    PREFIXO_EXIGENCIA_NOME_COMERCIAL_MODELOS,
+    PREFIXO_EXIGENCIA_DATA_CERTIFICADO,
+    PREFIXO_EXIGENCIA_NUMERO_CERTIFICADO_DIVERGENTE,
     (
         "O e-mail certificacao@anatel.gov.br não é válido, deve-se informar "
         "um e-mail do próprio fabricante no respectivo cadastro no Certifica"
@@ -81,6 +94,13 @@ def _exigencia_requer_documento_cct(descricao: str) -> bool:
     texto = re.sub(r"^\d+\.\s+", "", descricao, count=1)
     return texto.casefold().startswith(
         PREFIXO_EXIGENCIA_DISPENSA_SAR.casefold()
+    )
+
+
+def _exigencia_requer_documento_cct_e_ract(descricao: str) -> bool:
+    texto = re.sub(r"^\d+\.\s+", "", descricao, count=1)
+    return texto.casefold().startswith(
+        PREFIXO_EXIGENCIA_NUMERO_CERTIFICADO_DIVERGENTE.casefold()
     )
 
 
@@ -333,6 +353,15 @@ def extrair_exigencias_especificacoes_auto(
         exigencia_divergencia_especificacoes = texto_titulo.casefold().startswith(
             PREFIXO_EXIGENCIA_DIVERGENCIA_ESPECIFICACOES.casefold()
         )
+        exigencia_nome_comercial_modelos = texto_titulo.casefold().startswith(
+            PREFIXO_EXIGENCIA_NOME_COMERCIAL_MODELOS.casefold()
+        )
+        exigencia_data_certificado = texto_titulo.casefold().startswith(
+            PREFIXO_EXIGENCIA_DATA_CERTIFICADO.casefold()
+        )
+        exigencia_numero_certificado_divergente = (
+            _exigencia_requer_documento_cct_e_ract(texto_titulo)
+        )
         if not any(
             texto_titulo.casefold().startswith(prefixo.casefold())
             for prefixo in PREFIXOS_EXIGENCIAS_COM_FORMULARIO
@@ -341,6 +370,17 @@ def extrair_exigencias_especificacoes_auto(
             continue
         if exigencia_divergencia_especificacoes:
             descricoes.append(texto_titulo)
+        elif (
+            exigencia_nome_comercial_modelos
+            or exigencia_data_certificado
+            or exigencia_numero_certificado_divergente
+        ):
+            descricao = texto_titulo
+            if subitens:
+                descricao += "\n" + "\n".join(
+                    " ".join(subitem.split()) for subitem in subitens
+                )
+            descricoes.append(descricao)
         elif subitens:
             descricoes.extend(
                 f"{texto_titulo}\n{' '.join(subitem.split())}"
@@ -355,6 +395,30 @@ def extrair_exigencias_especificacoes_auto(
         else:
             descricoes.append(texto_titulo)
     return descricoes, sem_regra
+
+
+def _abrir_aba_exigencias_certifica_auto(
+    page: Page,
+    link: str,
+    num_req: str,
+) -> Tuple[Locator, Locator]:
+    page.goto(link, timeout=CERTIFICA_TIMEOUT_PAGINA)
+    page.get_by_text(
+        f"N° do Requerimento: {num_req}", exact=True
+    ).wait_for(
+        state="visible",
+        timeout=CERTIFICA_TIMEOUT_PAGINA,
+    )
+    page.get_by_role("tab", name="Exigências", exact=True).click()
+    painel = page.get_by_role("tabpanel", name="Exigências")
+    botao_incluir = painel.get_by_role(
+        "button", name="Incluir", exact=True
+    )
+    botao_incluir.wait_for(
+        state="visible",
+        timeout=CERTIFICA_TIMEOUT_PAGINA,
+    )
+    return painel, botao_incluir
 
 
 def preencher_exigencias_certifica_auto(
@@ -427,8 +491,33 @@ def preencher_exigencias_certifica_auto(
                     for descricao in descricoes
                     if not exige_documento(descricao)
                 ]
+        if any(
+            _exigencia_requer_documento_cct_e_ract(descricao)
+            for descricao in descricoes
+        ) and any(
+            documentos_analisados[tipo_documento] is None
+            for tipo_documento in ("cct", "ract")
+        ):
+            log_erro(
+                f"Não foi possível incluir a exigência de divergência do "
+                f"Número do Certificado para {num_req}: a análise precisa "
+                "identificar tanto o CCT quanto o RACT."
+            )
+            descricoes = [
+                descricao
+                for descricao in descricoes
+                if not _exigencia_requer_documento_cct_e_ract(descricao)
+            ]
         if not descricoes:
             continue
+        exigencias_para_incluir: List[Tuple[str, Optional[str]]] = []
+        for descricao in descricoes:
+            if _exigencia_requer_documento_cct_e_ract(descricao):
+                exigencias_para_incluir.extend(
+                    [(descricao, "cct"), (descricao, "ract")]
+                )
+            else:
+                exigencias_para_incluir.append((descricao, None))
 
         link = requerimento.get("link")
         if not link:
@@ -439,108 +528,188 @@ def preencher_exigencias_certifica_auto(
             continue
 
         try:
-            page.goto(link, timeout=CERTIFICA_TIMEOUT_PAGINA)
-            page.get_by_text(
-                f"N° do Requerimento: {num_req}", exact=True
-            ).wait_for(
-                state="visible",
-                timeout=CERTIFICA_TIMEOUT_PAGINA,
+            painel, botao_incluir = _abrir_aba_exigencias_certifica_auto(
+                page, link, num_req
             )
-            page.get_by_role("tab", name="Exigências", exact=True).click()
-            painel = page.get_by_role("tabpanel", name="Exigências")
-            botao_incluir = painel.get_by_role(
-                "button", name="Incluir", exact=True
-            )
-            botao_incluir.wait_for(
-                state="visible",
-                timeout=CERTIFICA_TIMEOUT_PAGINA,
-            )
-
             descricoes_existentes = {
                 " ".join(linha.split())
                 for linha in painel.get_by_role("row").all_inner_texts()
             }
-            for descricao in descricoes:
-                descricao_normalizada = " ".join(descricao.split())
-                if any(
+        except Exception as erro:
+            log_erro(
+                f"Não foi possível abrir a aba Exigências no Certifica para "
+                f"o requerimento {num_req}: {erro}"
+            )
+            continue
+
+        reabrir_aba = False
+        for descricao, documento_relacionado_exigencia in exigencias_para_incluir:
+            descricao_normalizada = " ".join(descricao.split())
+            if documento_relacionado_exigencia is None and any(
+                descricao_normalizada in linha
+                for linha in descricoes_existentes
+            ):
+                log_info(
+                    f"⏭️ Requerimento {num_req}: exigência já existente; "
+                    "não será duplicada."
+                )
+                continue
+
+            cadastrada = False
+            ultimo_erro: Optional[Exception] = None
+            for tentativa in range(1, MAX_TENTATIVAS_EXIGENCIA_CERTIFICA + 1):
+                if tentativa > 1 or reabrir_aba:
+                    try:
+                        painel, botao_incluir = (
+                            _abrir_aba_exigencias_certifica_auto(
+                                page, link, num_req
+                            )
+                        )
+                        descricoes_existentes = {
+                            " ".join(linha.split())
+                            for linha in painel.get_by_role(
+                                "row"
+                            ).all_inner_texts()
+                        }
+                        reabrir_aba = False
+                    except Exception as erro:
+                        ultimo_erro = erro
+                        reabrir_aba = True
+                        if tentativa < MAX_TENTATIVAS_EXIGENCIA_CERTIFICA:
+                            log_info(
+                                f"Falha ao preparar o cadastro da exigência "
+                                f"para {num_req} (tentativa {tentativa}/"
+                                f"{MAX_TENTATIVAS_EXIGENCIA_CERTIFICA}): {erro}"
+                            )
+                        continue
+
+                if documento_relacionado_exigencia is None and any(
                     descricao_normalizada in linha
                     for linha in descricoes_existentes
                 ):
                     log_info(
-                        f"⏭️ Requerimento {num_req}: exigência já existente; "
-                        "não será duplicada."
+                        f"✅ Requerimento {num_req}: exigência já foi "
+                        "cadastrada no Certifica."
                     )
-                    continue
+                    cadastrada = True
+                    break
 
-                botao_incluir.click()
-                combos = painel.get_by_role("combobox")
-                motivo_combo = combos.nth(0)
-                documento_combo = combos.nth(1)
-                motivo_combo.wait_for(
-                    state="visible",
-                    timeout=CERTIFICA_TIMEOUT_PAGINA,
-                )
-                documento_combo.wait_for(
-                    state="visible",
-                    timeout=CERTIFICA_TIMEOUT_PAGINA,
-                )
-                if combos.count() != 2:
-                    raise RuntimeError(
-                        "O formulário de exigência não apresentou os dois combos esperados."
+                try:
+                    botao_incluir.click()
+                    combos = painel.get_by_role("combobox")
+                    motivo_combo = combos.nth(0)
+                    documento_combo = combos.nth(1)
+                    motivo_combo.wait_for(
+                        state="visible",
+                        timeout=CERTIFICA_TIMEOUT_PAGINA,
                     )
-                tipo_documento_relacionado = None
-                motivo_exigencia = "Características Técnicas erradas"
-                if _exigencia_requer_documento_ract(descricao):
-                    tipo_documento_relacionado = "ract"
-                elif _exigencia_requer_documento_cct(descricao):
-                    tipo_documento_relacionado = "cct"
-                    motivo_exigencia = "Documento com informação inconsistente"
-                motivo_combo.select_option(label=motivo_exigencia)
-                if tipo_documento_relacionado:
-                    try:
-                        opcoes_documento = documento_combo.locator(
-                            "option"
-                        ).all_text_contents()
-                        nome_opcao_documento = (
-                            _encontrar_opcao_documento_analisado(
-                                documentos_analisados[tipo_documento_relacionado]
-                                or "",
-                                opcoes_documento,
-                                tipo_documento_relacionado,
-                            )
-                        )
-                    except ValueError as erro:
+                    documento_combo.wait_for(
+                        state="visible",
+                        timeout=CERTIFICA_TIMEOUT_PAGINA,
+                    )
+                    if combos.count() != 2:
                         raise RuntimeError(
-                            f"Não foi possível selecionar o documento relacionado "
-                            f"analisado para {num_req}: {erro}"
-                        ) from erro
-                    documento_combo.select_option(label=nome_opcao_documento)
-                else:
-                    documento_combo.select_option(label="-- Selecione --")
-                painel.get_by_role("textbox").fill(descricao)
-                painel.get_by_role(
-                    "button", name="Salvar", exact=True
-                ).click()
-                botao_incluir.wait_for(
-                    state="visible",
-                    timeout=CERTIFICA_TIMEOUT_PAGINA,
-                )
-
-                linhas_apos_salvar = {
-                    " ".join(linha.split())
-                    for linha in painel.get_by_role("row").all_inner_texts()
-                }
-                if not any(
-                    descricao_normalizada in linha
-                    for linha in linhas_apos_salvar
-                ):
-                    raise RuntimeError(
-                        f"O Certifica não confirmou a inclusão da exigência: {descricao}"
+                            "O formulário de exigência não apresentou os dois combos esperados."
+                        )
+                    tipo_documento_relacionado = (
+                        documento_relacionado_exigencia
                     )
-                descricoes_existentes = linhas_apos_salvar
-                log_info(f"✅ Exigência incluída para {num_req}.")
-        except Exception as erro:
-            log_erro(f"Falha ao incluir exigências de {num_req}: {erro}")
+                    motivo_exigencia = "Características Técnicas erradas"
+                    if tipo_documento_relacionado is None:
+                        if _exigencia_requer_documento_ract(descricao):
+                            tipo_documento_relacionado = "ract"
+                        elif _exigencia_requer_documento_cct(descricao):
+                            tipo_documento_relacionado = "cct"
+                            motivo_exigencia = (
+                                "Documento com informação inconsistente"
+                            )
+                    motivo_combo.select_option(label=motivo_exigencia)
+                    if tipo_documento_relacionado:
+                        try:
+                            opcoes_documento = documento_combo.locator(
+                                "option"
+                            ).all_text_contents()
+                            nome_opcao_documento = (
+                                _encontrar_opcao_documento_analisado(
+                                    documentos_analisados[
+                                        tipo_documento_relacionado
+                                    ]
+                                    or "",
+                                    opcoes_documento,
+                                    tipo_documento_relacionado,
+                                )
+                            )
+                        except ValueError as erro:
+                            raise RuntimeError(
+                                f"Não foi possível selecionar o documento "
+                                f"relacionado analisado para {num_req}: {erro}"
+                            ) from erro
+                        nome_opcao_normalizado = " ".join(
+                            nome_opcao_documento.split()
+                        )
+                        if documento_relacionado_exigencia is not None and any(
+                            descricao_normalizada in linha
+                            and nome_opcao_normalizado in linha
+                            for linha in descricoes_existentes
+                        ):
+                            log_info(
+                                f"⏭️ Requerimento {num_req}: exigência já "
+                                f"cadastrada para o documento "
+                                f"{nome_opcao_documento}."
+                            )
+                            reabrir_aba = True
+                            cadastrada = True
+                            break
+                        documento_combo.select_option(
+                            label=nome_opcao_documento
+                        )
+                    else:
+                        documento_combo.select_option(label="-- Selecione --")
+                    painel.get_by_role("textbox").fill(descricao)
+                    painel.get_by_role(
+                        "button", name="Salvar", exact=True
+                    ).click()
+                    botao_incluir.wait_for(
+                        state="visible",
+                        timeout=CERTIFICA_TIMEOUT_PAGINA,
+                    )
+
+                    linhas_apos_salvar = {
+                        " ".join(linha.split())
+                        for linha in painel.get_by_role(
+                            "row"
+                        ).all_inner_texts()
+                    }
+                    if not any(
+                        descricao_normalizada in linha
+                        for linha in linhas_apos_salvar
+                    ):
+                        raise RuntimeError(
+                            "O Certifica não confirmou a inclusão na lista."
+                        )
+                    descricoes_existentes = linhas_apos_salvar
+                    log_info(f"✅ Exigência incluída para {num_req}.")
+                    cadastrada = True
+                    break
+                except Exception as erro:
+                    ultimo_erro = erro
+                    reabrir_aba = True
+                    if tentativa < MAX_TENTATIVAS_EXIGENCIA_CERTIFICA:
+                        log_info(
+                            f"Falha ao cadastrar exigência para {num_req} "
+                            f"(tentativa {tentativa}/"
+                            f"{MAX_TENTATIVAS_EXIGENCIA_CERTIFICA}); "
+                            f"será feita nova tentativa: {erro}"
+                        )
+
+            if not cadastrada:
+                descricao_log = " ".join(descricao.split())
+                log_erro(
+                    f"Não foi possível cadastrar a exigência no Certifica "
+                    f"após {MAX_TENTATIVAS_EXIGENCIA_CERTIFICA} tentativas. "
+                    f"Requerimento: {num_req}. Descrição: {descricao_log}. "
+                    f"Último erro: {ultimo_erro or 'erro não identificado'}"
+                )
 
 
 def pares_para_dict(pares):

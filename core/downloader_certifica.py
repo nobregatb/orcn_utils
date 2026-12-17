@@ -29,7 +29,11 @@ from core.utils import (
     marcar_requerimento_concluido, marcar_requerimento_com_erro,
     carregar_log_downloads,
 )
-from core.homologacao_reaproveitamento import processar_reaproveitamento_homologacao_apos_download
+from core.homologacao_reaproveitamento import (
+    localizar_link_requerimento_na_tabela,
+    preencher_numero_requerimento_filtro,
+    processar_reaproveitamento_homologacao_apos_download,
+)
 
 
 PREFIXO_EXIGENCIA_ESPECIFICACOES = (
@@ -421,13 +425,32 @@ def _abrir_aba_exigencias_certifica_auto(
     return painel, botao_incluir
 
 
+def _buscar_link_requerimento_caixa_geral(page: Page, num_req: str) -> str:
+    """Busca na Caixa Geral um concluído ausente das listas do analista."""
+    page.goto(CERTIFICA_URL, timeout=CERTIFICA_TIMEOUT_PAGINA)
+    page.wait_for_load_state("networkidle")
+    caixa = page.locator("a:has-text('Caixa Geral')").first
+    caixa.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
+    caixa.click()
+    page.wait_for_load_state("networkidle")
+    filtrar = page.locator("button:has-text('Filtrar'), input[value='Filtrar']").first
+    filtrar.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
+    filtrar.click()
+    preencher_numero_requerimento_filtro(page, num_req)
+    pesquisar = page.locator("button:has-text('Pesquisar'), input[value='Pesquisar']").first
+    pesquisar.wait_for(state="visible", timeout=CERTIFICA_TIMEOUT_PAGINA)
+    pesquisar.click()
+    link = localizar_link_requerimento_na_tabela(page, num_req)
+    return link.evaluate("a => a.href")
+
+
 def preencher_exigencias_certifica_auto(
     page: Page,
     requerimentos: List[Dict[str, str]],
     situacoes_por_requerimento: Dict[str, str],
     resultados_analise: Optional[List[Dict]] = None,
 ) -> None:
-    """Inclui no Certifica as exigências mapeadas dos requerimentos do ciclo Auto."""
+    """Inclui no Certifica as exigências mapeadas dos downloads concluídos."""
     status_downloads = carregar_log_downloads()
 
     for requerimento in requerimentos:
@@ -521,11 +544,16 @@ def preencher_exigencias_certifica_auto(
 
         link = requerimento.get("link")
         if not link:
-            log_erro(
-                f"Não foi possível incluir exigências de {num_req}: "
-                "requerimento sem link."
-            )
-            continue
+            try:
+                link = _buscar_link_requerimento_caixa_geral(page, num_req)
+                if not link:
+                    raise ValueError("A pesquisa não retornou um link válido.")
+            except Exception as erro:
+                log_erro(
+                    f"Não foi possível localizar {num_req} na Caixa Geral "
+                    f"para incluir exigências: {erro}"
+                )
+                continue
 
         try:
             painel, botao_incluir = _abrir_aba_exigencias_certifica_auto(
@@ -1282,6 +1310,8 @@ def baixar_documentos_certifica(
                 log_info(SEPARADOR_LINHA)
                 log_info(f"🔎 {len(requerimentos)} requerimentos encontrados nas listas")
 
+                # Preserva a lista completa para localizar concluídos ao finalizar o Auto.
+                requerimentos_lidos = requerimentos
                 # Como no SCH, requerimentos já concluídos no download_status.json são pulados
                 pendentes = set(obter_requerimentos_pendentes([r["num_req"] for r in requerimentos]))
                 requerimentos = [r for r in requerimentos if r["num_req"] in pendentes]
@@ -1314,7 +1344,7 @@ def baixar_documentos_certifica(
                         marcar_requerimento_com_erro(num_req, str(e)[:200])
 
                 if ao_finalizar_ciclo:
-                    ao_finalizar_ciclo(page, requerimentos)
+                    ao_finalizar_ciclo(page, requerimentos_lidos)
 
                 log_info(SEPARADOR_LINHA)
                 log_info("✅ PROCESSAMENTO CONCLUÍDO!")

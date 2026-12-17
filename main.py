@@ -9,6 +9,56 @@ from core.menu import exibir_menu
 from core.log_print import log_info, log_erro, log_erro_critico
 from core.const import OPCOES_MENU, SEPARADOR_MENOR
 from core.normas_status import iniciar_verificacao_semanal, finalizar_verificacao_semanal
+from core.utils import carregar_log_downloads
+
+
+def consolidar_analise_auto(analisador):
+    """Analisa os concluídos e gera o relatório consolidado e a planilha."""
+    status_downloads = carregar_log_downloads()
+    concluidos = [
+        numero for numero, status in status_downloads.items()
+        if isinstance(status, dict) and status.get("status") == "completed"
+    ]
+    numeros_relatorio = {}
+    for numero in concluidos:
+        partes = numero.split("/")
+        if len(partes) != 2 or not all(partes):
+            log_erro(f"Número de requerimento inválido no status de download: {numero!r}")
+            continue
+        numeros_relatorio[numero] = f"{partes[1]}.{partes[0]}"
+
+    # Desconsidera resultados cujo download deixou de estar concluído durante o ciclo.
+    numeros_concluidos = set(numeros_relatorio.values())
+    analisador.resultados_analise = [
+        resultado for resultado in analisador.resultados_analise
+        if resultado.get("numero_requerimento") in numeros_concluidos
+    ]
+    numeros_analisados = {
+        resultado["numero_requerimento"] for resultado in analisador.resultados_analise
+    }
+    for numero, numero_relatorio in numeros_relatorio.items():
+        if numero_relatorio in numeros_analisados:
+            continue
+        try:
+            if not analisador.analisar_requerimento_auto(numero):
+                log_erro(f"Não foi possível analisar o requerimento concluído {numero}.")
+        except Exception as erro:
+            log_erro(f"Erro ao analisar requerimento concluído {numero}: {erro}")
+
+    analisador.finalizar_analise_auto()
+    return list(numeros_relatorio)
+
+
+def finalizar_ciclo_auto(page, requerimentos, analisador):
+    """Gera a análise consolidada antes de cadastrar exigências no Certifica."""
+    concluidos = consolidar_analise_auto(analisador)
+    por_numero = {req["num_req"]: req for req in requerimentos}
+    preencher_exigencias_certifica_auto(
+        page,
+        [por_numero.get(numero, {"num_req": numero}) for numero in concluidos],
+        analisador.status_por_requerimento,
+        analisador.resultados_analise,
+    )
 
 def obter_sistema_download():
     """Pergunta em qual sistema o download será realizado."""
@@ -216,23 +266,15 @@ def main():
                 log_info("Iniciando modo Auto para requerimentos do Certifica...")
                 analisador = AnalisadorRequerimentos()
 
-                def finalizar_ciclo_auto(page, requerimentos):
-                    """Gera o relatório antes de incluir no Certifica as exigências mapeadas."""
-                    analisador.finalizar_analise_auto()
-                    preencher_exigencias_certifica_auto(
-                        page,
-                        requerimentos,
-                        analisador.status_por_requerimento,
-                        analisador.resultados_analise,
-                    )
-
                 baixar_documentos_certifica(
                     lambda: "3",
                     lambda: "T",
                     lambda _: None,
                     analisador.analisar_requerimento_auto,
                     aguardar_enter=False,
-                    ao_finalizar_ciclo=finalizar_ciclo_auto,
+                    ao_finalizar_ciclo=lambda page, requerimentos: finalizar_ciclo_auto(
+                        page, requerimentos, analisador
+                    ),
                 )
                 log_info("\n" + SEPARADOR_MENOR)
                 log_info("Pressione ENTER para voltar ao menu...")

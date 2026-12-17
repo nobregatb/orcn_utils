@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 
 from openpyxl import Workbook, load_workbook
 
+from main import finalizar_ciclo_auto
 from core.analyzer import AnalisadorRequerimentos
 from core.downloader_certifica import (
     abrir_lista_certifica,
@@ -125,6 +126,51 @@ class AtualizarSituacaoPlanilhaTest(unittest.TestCase):
 
 
 class AnalisarRequerimentoAutoTest(unittest.TestCase):
+    def test_finalizacao_inclui_todos_os_concluidos_sem_reanalisar_os_do_ciclo(self):
+        analisador = MagicMock()
+        analisador.resultados_analise = [
+            {"numero_requerimento": "26.00001"},
+            {"numero_requerimento": "26.00004"},
+        ]
+        analisador.status_por_requerimento = {}
+        status = {
+            "00001/26": {"status": "completed"},
+            "00002/26": {"status": "completed"},
+            "00003/26": {"status": "completed"},
+            "00004/26": {"status": "failed"},
+        }
+        requerimentos = [
+            {"num_req": "00001/26", "link": "url-1"},
+            {"num_req": "00002/26", "link": "url-2"},
+            {"num_req": "00004/26", "link": "url-4"},
+        ]
+        pagina = MagicMock()
+
+        with patch("main.carregar_log_downloads", return_value=status), patch(
+            "main.preencher_exigencias_certifica_auto"
+        ) as preencher:
+            finalizar_ciclo_auto(pagina, requerimentos, analisador)
+
+        self.assertEqual(
+            analisador.analisar_requerimento_auto.call_args_list,
+            [call("00002/26"), call("00003/26")],
+        )
+        self.assertEqual(
+            analisador.resultados_analise,
+            [{"numero_requerimento": "26.00001"}],
+        )
+        analisador.finalizar_analise_auto.assert_called_once_with()
+        preencher.assert_called_once_with(
+            pagina,
+            [
+                {"num_req": "00001/26", "link": "url-1"},
+                {"num_req": "00002/26", "link": "url-2"},
+                {"num_req": "00003/26"},
+            ],
+            analisador.status_por_requerimento,
+            analisador.resultados_analise,
+        )
+
     def test_inicializacao_nao_carrega_configuracao_de_regras_inexistente(self):
         with patch("core.analyzer.Path.mkdir"), patch(
             "core.analyzer.carregar_json_com_fallback", return_value={}
@@ -202,6 +248,28 @@ class AnalisarRequerimentoAutoTest(unittest.TestCase):
 
 
 class ExigenciasCertificaAutoTest(unittest.TestCase):
+    def test_busca_na_caixa_geral_quando_concluido_nao_esta_nas_listas(self):
+        page = MagicMock()
+        situacao = (
+            "Exigência:\n1. Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch(
+            "core.downloader_certifica._buscar_link_requerimento_caixa_geral",
+            return_value="url-localizada",
+        ) as buscar, patch(
+            "core.downloader_certifica._abrir_aba_exigencias_certifica_auto",
+            side_effect=RuntimeError("teste"),
+        ) as abrir, patch("core.downloader_certifica.log_erro"):
+            preencher_exigencias_certifica_auto(
+                page, [{"num_req": "00001/26"}], {"26.00001": situacao}
+            )
+
+        buscar.assert_called_once_with(page, "00001/26")
+        abrir.assert_called_once_with(page, "url-localizada", "00001/26")
+
     def test_cria_uma_descricao_por_subitem_repetindo_o_item_pai(self):
         situacao = (
             "Exigência:\n"
@@ -1088,7 +1156,10 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
         eventos = []
         browser.close.side_effect = lambda: eventos.append("close")
         requerimentos = {
-            "1": [{"num_req": "00001/26", "link": "url-1"}],
+            "1": [
+                {"num_req": "00001/26", "link": "url-1"},
+                {"num_req": "00003/26", "link": "url-3"},
+            ],
             "2": [{"num_req": "00002/26", "link": "url-2"}],
         }
 
@@ -1103,7 +1174,7 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
             self.assertIs(pagina, page)
             self.assertEqual(
                 [req["num_req"] for req in requerimentos_ciclo],
-                ["00001/26", "00002/26"],
+                ["00001/26", "00003/26", "00002/26"],
             )
             eventos.append("finalizar")
 
@@ -1115,7 +1186,7 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
             side_effect=lambda _, tipo: requerimentos[tipo],
         ), patch(
             "core.downloader_certifica.obter_requerimentos_pendentes",
-            side_effect=lambda numeros: numeros,
+            side_effect=lambda numeros: [n for n in numeros if n != "00003/26"],
         ), patch(
             "core.downloader_certifica.processar_requerimento_certifica",
             side_effect=processar_requerimento,

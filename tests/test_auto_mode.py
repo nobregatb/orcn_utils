@@ -393,13 +393,15 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
             "corresponde ao número que consta no CCT anexo ao requerimento. "
             "Favor verificar e realizar os ajustes devidos."
         )
+        rotulo_cct = "CCT - Certificado de Conformidade Técnica — Certificado_123.pdf"
+        rotulo_ract = (
+            "RACT - Relatório de Avaliação da Conformidade Técnica — Relatorio_RACT.pdf"
+        )
         linha_cct = (
-            "Características Técnicas erradas Certificado_123.pdf "
-            f"{descricao_exigencia}"
+            f"Características Técnicas erradas {rotulo_cct} {descricao_exigencia}"
         )
         linha_ract = (
-            "Características Técnicas erradas Relatorio_RACT.pdf "
-            f"{descricao_exigencia}"
+            f"Características Técnicas erradas {rotulo_ract} {descricao_exigencia}"
         )
         linhas.all_inner_texts.side_effect = [
             [],
@@ -413,8 +415,8 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
         combos.nth.side_effect = lambda indice: [motivo, documento][indice]
         documento.locator.return_value.all_text_contents.return_value = [
             "-- Selecione --",
-            "Certificado_123.pdf",
-            "Relatorio_RACT.pdf",
+            rotulo_cct,
+            rotulo_ract,
         ]
         descricao = MagicMock()
 
@@ -486,8 +488,8 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
         self.assertEqual(
             documento.select_option.call_args_list,
             [
-                call(label="Certificado_123.pdf"),
-                call(label="Relatorio_RACT.pdf"),
+                call(label=rotulo_cct),
+                call(label=rotulo_ract),
             ],
         )
         self.assertEqual(
@@ -762,6 +764,45 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
             "Certificado_123.pdf",
         )
 
+    def test_associa_opcoes_com_tipo_e_nome_do_documento(self):
+        casos = [
+            ("CCT - Certificado de Conformidade Técnica", "Certificado - 123",
+             "cct"),
+            ("RACT - Relatório de Avaliação da Conformidade Técnica",
+             "Relatorio_RACT", "ract"),
+        ]
+        for categoria, nome, tipo in casos:
+            with self.subTest(tipo=tipo):
+                rotulo = f"{categoria} — {nome}.pdf"
+                self.assertEqual(
+                    _encontrar_opcao_documento_analisado(
+                        f"[{categoria}][2026.01.01 00h00m00s]"
+                        f"[{nome} - descrição].pdf",
+                        ["-- Selecione --", f"Outro documento — {nome}.pdf", rotulo],
+                        tipo,
+                    ),
+                    rotulo,
+                )
+
+    def test_opcoes_identicas_do_mesmo_tipo_sao_ambiguas(self):
+        categoria = "RACT - Relatório de Avaliação da Conformidade Técnica"
+        rotulo = f"{categoria} — Relatorio.pdf"
+        with self.assertRaisesRegex(ValueError, "2 correspondências"):
+            _encontrar_opcao_documento_analisado(
+                f"[{categoria}][2026.01.01 00h00m00s][Relatorio].pdf",
+                [rotulo, rotulo],
+                "ract",
+            )
+
+    def test_nao_associa_nome_igual_de_outro_tipo(self):
+        categoria = "CCT - Certificado de Conformidade Técnica"
+        with self.assertRaisesRegex(ValueError, "0 correspondências"):
+            _encontrar_opcao_documento_analisado(
+                f"[{categoria}][2026.01.01 00h00m00s][Documento].pdf",
+                ["Outro documento — Documento.pdf"],
+                "cct",
+            )
+
     def test_ignora_exigencia_ract_sem_documento_analisado(self):
         page = MagicMock()
         situacao = (
@@ -816,6 +857,115 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
                     )
 
                 page.goto.assert_not_called()
+
+    def test_limite_da_descricao_impede_salvamento_truncado(self):
+        titulo = "Incluir no campo Produto | Especificações Adicionais a informação:"
+        tamanho_base = len(titulo) + 2 + len("– ")
+        casos = [
+            ("x" * (300 - tamanho_base), True),
+            ("x" * (301 - tamanho_base), False),
+            ("x" * (300 - tamanho_base - 1) + "😀", False),
+        ]
+        for texto, deve_salvar in casos:
+            with self.subTest(deve_salvar=deve_salvar, fim=texto[-1]):
+                painel = MagicMock()
+                botao_incluir = MagicMock()
+                botao_salvar = MagicMock()
+                linhas = MagicMock()
+                descricao = f"{titulo}\n– {texto}"
+                linhas.all_inner_texts.side_effect = [
+                    [], [" ".join(descricao.split())]
+                ]
+                combos = MagicMock()
+                combos.count.return_value = 2
+                painel.get_by_role.side_effect = lambda role, **kwargs: {
+                    "row": linhas,
+                    "combobox": combos,
+                    "textbox": MagicMock(),
+                    "button": botao_salvar,
+                }[role]
+                with patch(
+                    "core.downloader_certifica.carregar_log_downloads",
+                    return_value={"00001/26": {"status": "completed"}},
+                ), patch(
+                    "core.downloader_certifica._abrir_aba_exigencias_certifica_auto",
+                    return_value=(painel, botao_incluir),
+                ), patch("core.downloader_certifica.log_info"), patch(
+                    "core.downloader_certifica.log_erro"
+                ) as log_erro:
+                    preencher_exigencias_certifica_auto(
+                        MagicMock(),
+                        [{"num_req": "00001/26", "link": "url-1"}],
+                        {"26.00001": f"Exigência:\n1. {titulo}\n  – {texto}"},
+                    )
+
+                if deve_salvar:
+                    botao_salvar.click.assert_called_once()
+                    log_erro.assert_not_called()
+                else:
+                    botao_incluir.click.assert_not_called()
+                    botao_salvar.click.assert_not_called()
+                    log_erro.assert_called_once()
+                    self.assertIn("300", log_erro.call_args.args[0])
+                    self.assertIn("00001/26", log_erro.call_args.args[0])
+                    self.assertIn("tratamento manual", log_erro.call_args.args[0])
+
+    def test_ignora_racts_longos_e_continua_com_as_demais_exigencias(self):
+        situacao = (
+            "Exigência:\n"
+            "1. Registrar explicitamente no RACT a avaliação da conformidade, ou a não "
+            "aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+            "  – Ato nº 17865, de 30 de dezembro de 2023 - Requisitos Técnicos quanto à "
+            "exposição humana a campos elétricos, magnéticos e eletromagnéticos na faixa "
+            "de radiofrequências entre 8,3 kHz e 300 GHz, na forma do Anexo a este Ato.\n"
+            "  – Ato nº 16539, de 27 de novembro de 2023 - Requisitos Técnicos e "
+            "Operacionais de Uso das faixas de frequências associadas aos serviços de "
+            "interesse coletivo, prestados por sistemas terrestres.\n"
+            "2. Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
+        painel = MagicMock()
+        botao_incluir = MagicMock()
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        linhas.all_inner_texts.side_effect = [
+            [], ["Informar nome(s) do(s) modelo(s) conforme CCT."]
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 2
+        campo_descricao = MagicMock()
+        painel.get_by_role.side_effect = lambda role, **kwargs: {
+            "row": linhas,
+            "combobox": combos,
+            "textbox": campo_descricao,
+            "button": botao_salvar,
+        }[role]
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch(
+            "core.downloader_certifica._abrir_aba_exigencias_certifica_auto",
+            return_value=(painel, botao_incluir),
+        ), patch("core.downloader_certifica.log_info"), patch(
+            "core.downloader_certifica.log_erro"
+        ) as log_erro:
+            preencher_exigencias_certifica_auto(
+                MagicMock(),
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+                [{
+                    "numero_requerimento": "26.00001",
+                    "documentos_analisados": [
+                        {"tipo": "ract", "nome_arquivo": "RACT.pdf"}
+                    ],
+                }],
+            )
+
+        self.assertEqual(log_erro.call_count, 2)
+        botao_incluir.click.assert_called_once()
+        botao_salvar.click.assert_called_once()
+        campo_descricao.fill.assert_called_once_with(
+            "Informar nome(s) do(s) modelo(s) conforme CCT."
+        )
 
     def test_tenta_novamente_e_continua_apos_falha_de_uma_exigencia(self):
         page = MagicMock()

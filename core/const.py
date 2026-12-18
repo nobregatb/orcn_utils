@@ -253,6 +253,7 @@ TIMEOUT_SESSAO_MFA = 30 * 60  # 30 minutos para solicitar re-autenticação MFA
 MAX_TENTATIVAS_BOTAO = 5  # Máximo de tentativas por botão ao buscar PDFs
 MAX_TENTATIVAS_DOWNLOAD = 5  # Máximo de tentativas por arquivo individual
 MAX_TENTATIVAS_EXIGENCIA_CERTIFICA = 3  # Tentativas de cadastro por exigência
+CERTIFICA_LIMITE_DESCRICAO_EXIGENCIA = 300  # Unidades UTF-16 no texto enviado
 
 # Delays
 SLEEP_AFTER_CLICK = 1

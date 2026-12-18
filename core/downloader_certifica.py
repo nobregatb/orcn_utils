@@ -24,7 +24,7 @@ from core.const import (
     CERTIFICA_CAMPOS_LABORATORIO,
     CERTIFICA_JS_LER_ABA, CERTIFICA_TIPOS_ANEXO_BAIXAR, CERTIFICA_ABA_ANEXOS,
     CERTIFICA_TEXTO_ANEXO_DESATIVADO, CERTIFICA_TIMEOUT_DOWNLOAD, CERTIFICA_TIMEOUT_GERAR_PDF,
-    MAX_TENTATIVAS_EXIGENCIA_CERTIFICA,
+    MAX_TENTATIVAS_EXIGENCIA_CERTIFICA, CERTIFICA_LIMITE_DESCRICAO_EXIGENCIA,
     CERTIFICA_JS_LER_ANEXOS, CARACTERES_INVALIDOS, SEPARADOR_LINHA,
     CERTIFICA_ABA_INFO_ADICIONAIS, CERTIFICA_ESPERA_POSTBACK_MS, FRASES
 )
@@ -162,7 +162,7 @@ def _encontrar_opcao_documento_analisado(
 ) -> str:
     nome_local = os.path.basename(nome_arquivo_local)
     arquivo = re.match(
-        r"^\[[^\]]+\]\[[^\]]+\]\[(.+)\]\.pdf$", nome_local, re.IGNORECASE
+        r"^\[([^\]]+)\]\[[^\]]+\]\[(.+)\]\.pdf$", nome_local, re.IGNORECASE
     )
     if not arquivo:
         raise ValueError(
@@ -170,17 +170,25 @@ def _encontrar_opcao_documento_analisado(
             f"inesperado: {nome_local}"
         )
 
-    corpo_local = re.sub(CARACTERES_INVALIDOS, "_", arquivo.group(1)).casefold()
+    categoria_local = arquivo.group(1).casefold()
+    corpo_local = re.sub(CARACTERES_INVALIDOS, "_", arquivo.group(2)).casefold()
     correspondencias = []
     for opcao in opcoes_documento:
         etiqueta = opcao.strip()
         if not etiqueta or etiqueta == "-- Selecione --":
             continue
-        nome_opcao = os.path.splitext(etiqueta)[0]
+        # A nova opção prefixa o nome pelo tipo, que também consta no arquivo local.
+        categoria_opcao, separador, nome = etiqueta.partition(" — ")
+        if separador and re.sub(
+            CARACTERES_INVALIDOS, "_", categoria_opcao
+        ).casefold() == categoria_local:
+            nome_opcao = nome
+        else:
+            nome_opcao = etiqueta
+        nome_opcao = os.path.splitext(nome_opcao)[0]
         nome_opcao = re.sub(CARACTERES_INVALIDOS, "_", nome_opcao).casefold()
         if corpo_local == nome_opcao or corpo_local.startswith(nome_opcao + " - "):
-            if etiqueta not in correspondencias:
-                correspondencias.append(etiqueta)
+            correspondencias.append(etiqueta)
 
     if len(correspondencias) != 1:
         raise ValueError(
@@ -552,12 +560,26 @@ def preencher_exigencias_certifica_auto(
             continue
         exigencias_para_incluir: List[Tuple[str, Optional[str]]] = []
         for descricao in descricoes:
+            # O formulário envia quebras de linha como CRLF e o Certifica corta o excedente.
+            tamanho_descricao = len(
+                descricao.replace("\n", "\r\n").encode("utf-16-le")
+            ) // 2
+            if tamanho_descricao > CERTIFICA_LIMITE_DESCRICAO_EXIGENCIA:
+                log_erro(
+                    f"Exigência de {num_req} não cadastrada: descrição com "
+                    f"{tamanho_descricao} unidades UTF-16 excede o limite de "
+                    f"{CERTIFICA_LIMITE_DESCRICAO_EXIGENCIA}; necessário "
+                    f"tratamento manual. Descrição: {' '.join(descricao.split())}"
+                )
+                continue
             if _exigencia_requer_documento_cct_e_ract(descricao):
                 exigencias_para_incluir.extend(
                     [(descricao, "cct"), (descricao, "ract")]
                 )
             else:
                 exigencias_para_incluir.append((descricao, None))
+        if not exigencias_para_incluir:
+            continue
 
         link = requerimento.get("link")
         if not link:

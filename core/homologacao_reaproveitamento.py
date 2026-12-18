@@ -349,7 +349,7 @@ class GerenciadorReaproveitamentoHomologacao:
                     texto_completo += str(pagina.get_text())
                 pdf.close()
             except Exception as e:
-                log_info(f"Falha ao extrair com PyMuPDF: {e}")
+                log_erro(f"Falha ao extrair com PyMuPDF: {e}")
 
         # Se PyMuPDF falhar ou não estiver disponível, tenta OCR
         if not texto_completo:
@@ -583,7 +583,7 @@ def processar_reaproveitamento_homologacao_apos_download(
         sucesso = gerenciador.alterar_numero_homologacao_no_certifica(page, num_req, novo_numero)
 
         if not sucesso:
-            log_info("❌ Falha ao processar reaproveitamento de homologação.")
+            log_erro("Falha ao processar reaproveitamento de homologação.")
             return False
 
         if not atualizar_numero_homologacao_json(caminho_json_requerimento, novo_numero):

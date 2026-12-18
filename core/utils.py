@@ -1022,7 +1022,7 @@ def _mapear_dados_json_para_excel(
         return nova_linha
 
     except Exception as e:
-        log_info(f"Erro ao mapear dados JSON: {e}")
+        log_erro(f"Erro ao mapear dados JSON: {e}")
         return None
 
 

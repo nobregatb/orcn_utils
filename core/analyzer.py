@@ -6,6 +6,7 @@ import math
 import re
 import unicodedata
 from datetime import datetime, timedelta
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Set, Union
 import subprocess
@@ -18,7 +19,13 @@ from core.utils import (
     extrair_normas_por_padrao, processar_requerimentos_excel, extract_pdf_content_from_ocr,
     carregar_json_com_fallback
 )
-from core.log_print import log_info, log_erro, log_erro_critico
+from core.log_print import (
+    log_info,
+    log_erro,
+    log_erro_critico,
+    log_progresso,
+    silenciar_logs_info,
+)
 from core.const import (
     TESSERACT_PATH, JSON_FILES, GIT_COMMANDS, GIT_TIMEOUT, VERSAO_PADRAO,
     TBN_FILES_FOLDER, SEPARADOR_LINHA, SEPARADOR_MENOR, REQUERIMENTOS_DIR_INBOX, REQUERIMENTOS_DIR_REPORT,
@@ -2119,7 +2126,7 @@ class AnalisadorRequerimentos:
             arquivo_json_req = pasta_requerimento / f"{nome_requerimento}.json"
 
         if not arquivo_json_req.exists():
-            log_info(f"Arquivo JSON do requerimento não encontrado: {arquivo_json_req.name}")
+            log_erro(f"Arquivo JSON do requerimento não encontrado: {arquivo_json_req.name}")
             return None
 
         try:
@@ -4494,19 +4501,23 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
 
                 log_info(f"📊 Analisando {len(requerimentos)} requerimentos...")
 
-                for req in requerimentos:
-                    log_info(f"  🔍 Analisando: {req}")
+                for indice, req in enumerate(requerimentos, start=1):
+                    log_progresso(
+                        f"▶️  Requerimento {indice}/{len(requerimentos)}: {req}"
+                    )
                     # só para debug
                     #if req not in ["25.07808"]:
                     #    continue
-                    processar_requerimentos_excel(req)
-                    resultado = self._analisar_requerimento_individual(req)
+                    with silenciar_logs_info():
+                        processar_requerimentos_excel(req)
+                        resultado = self._analisar_requerimento_individual(req)
                     if resultado:
                         self.resultados_analise.append(resultado)
             else:
                 # Analisar requerimento específico
-                log_info(f"📊 Analisando requerimento: {escopo}")
-                resultado = self._analisar_requerimento_individual(escopo)
+                log_progresso(f"▶️  Requerimento 1/1: {escopo}")
+                with silenciar_logs_info():
+                    resultado = self._analisar_requerimento_individual(escopo)
                 if resultado:
                     self.resultados_analise.append(resultado)
 
@@ -4535,7 +4546,8 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
                 f"{numero_requerimento}"
             )
         numero_pasta = f"{partes_numero[1]}.{partes_numero[0]}"
-        resultado = self._analisar_requerimento_individual(numero_pasta)
+        with silenciar_logs_info():
+            resultado = self._analisar_requerimento_individual(numero_pasta)
         if not resultado:
             return False
         self.resultados_analise.append(resultado)
@@ -4560,17 +4572,24 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
             f"requerimento(s) em {tempo_total_analise}"
         )
 
-        log_info("💾 Salvando resultados JSON...")
-        caminho_json = self._salvar_resultados_json()
+        contexto_logs = (
+            silenciar_logs_info() if atualizar_planilha else nullcontext()
+        )
+        caminho_pdf = ""
+        with contexto_logs:
+            log_info("💾 Salvando resultados JSON...")
+            caminho_json = self._salvar_resultados_json()
 
-        log_info("📄 Gerando relatório LaTeX...")
-        caminho_latex = self._gerar_relatorio_latex()
+            log_info("📄 Gerando relatório LaTeX...")
+            caminho_latex = self._gerar_relatorio_latex()
+
+            if caminho_latex:
+                log_info("🔄 Compilando relatório para PDF...")
+                caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)
 
         if caminho_latex:
-            log_info("🔄 Compilando relatório para PDF...")
-            caminho_pdf = self._compilar_latex_para_pdf(caminho_latex)
-
-            log_info(f"\n🎉 Análise finalizada com sucesso!")
+            if not atualizar_planilha:
+                log_info(f"\n🎉 Análise finalizada com sucesso!")
             log_info(f"📁 Resultados salvos em: {self.pasta_resultados}")
             if caminho_json:
                 log_info(f"📊 JSON: {Path(caminho_json).name}")
@@ -4585,9 +4604,10 @@ A seguir são apresentados os requisitos legais e normas utilizados como referê
             }
             if numeros_analisados.issubset(self.status_por_requerimento):
                 for numero in sorted(numeros_analisados):
-                    processar_requerimentos_excel(
-                        numero, situacao=self.status_por_requerimento[numero]
-                    )
+                    with silenciar_logs_info():
+                        processar_requerimentos_excel(
+                            numero, situacao=self.status_por_requerimento[numero]
+                        )
             else:
                 log_erro(
                     "Não foi possível acrescentar as situações à planilha: "

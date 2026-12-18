@@ -1,10 +1,16 @@
 import os
 import re
 import time
+from contextlib import nullcontext
 from datetime import date, datetime
 from typing import Callable, Dict, List, Optional, Tuple
 from playwright.sync_api import Locator, Page, sync_playwright
-from core.log_print import log_info, log_erro
+from core.log_print import (
+    log_info,
+    log_erro,
+    log_progresso,
+    silenciar_logs_info,
+)
 from core.const import (
     CHROME_PATH, CHROME_ARGS, CERTIFICA_URL, CERTIFICA_TEXTO_LOGIN_OK, BOTOES,
     TEXTO_PORTARIA_RESUMO, NOME_ARQUIVO_RESUMO_CCT,
@@ -199,12 +205,13 @@ def pagina_contem_texto(page, texto):
     return False
 
 
-def aguardar_login_certifica(page):
+def aguardar_login_certifica(page, mostrar_confirmacao=True):
     """Monitora a página até que o texto de login concluído seja exibido."""
     log_info(f"Aguardando login do usuário (monitorando '{CERTIFICA_TEXTO_LOGIN_OK}')...")
     while not pagina_contem_texto(page, CERTIFICA_TEXTO_LOGIN_OK):
         time.sleep(CERTIFICA_INTERVALO_MONITORAMENTO)
-    log_info("Login identificado.")
+    if mostrar_confirmacao:
+        log_info("Login identificado.")
 
 
 def abrir_lista_certifica(page, tipo):
@@ -454,7 +461,16 @@ def preencher_exigencias_certifica_auto(
     """Inclui no Certifica as exigências mapeadas dos downloads concluídos."""
     status_downloads = carregar_log_downloads()
 
-    for requerimento in requerimentos:
+    def iterar_requerimentos_silenciosamente():
+        for indice, item in enumerate(requerimentos, start=1):
+            numero = item.get("num_req", "")
+            log_progresso(
+                f"▶️  Requerimento {indice}/{len(requerimentos)}: {numero}"
+            )
+            with silenciar_logs_info():
+                yield item
+
+    for requerimento in iterar_requerimentos_silenciosamente():
         num_req = requerimento.get("num_req", "")
         status_download = status_downloads.get(num_req)
         if not isinstance(status_download, dict) or status_download.get("status") != "completed":
@@ -1236,13 +1252,13 @@ def processar_requerimento_certifica(page, requerimento, somente_anexos=False):
             log_erro(f"Falha ao gerar o PDF do Resumo do requerimento {num_req}: {e}")
     if falhas:
         marcar_requerimento_com_erro(num_req, f"Falha ao baixar {falhas} anexo(s)")
-        log_info(f"⚠️ Requerimento {num_req} marcado com erro por falhas no processamento dos anexos")
+        log_erro(f"Requerimento {num_req} marcado com erro por falhas no processamento dos anexos")
     elif falhas_campos:
         marcar_requerimento_com_erro(num_req, f"Falha ao ajustar {falhas_campos} aba(s) do Certifica")
-        log_info(f"⚠️ Requerimento {num_req} marcado com erro por falhas no preenchimento das abas")
+        log_erro(f"Requerimento {num_req} marcado com erro por falhas no preenchimento das abas")
     elif falha_resumo:
         marcar_requerimento_com_erro(num_req, "Falha ao gerar o PDF do Resumo")
-        log_info(f"⚠️ Requerimento {num_req} marcado com erro por falha na geração do Resumo")
+        log_erro(f"Requerimento {num_req} marcado com erro por falha na geração do Resumo")
     else:
         marcar_requerimento_concluido(num_req, baixados)
         if baixados:
@@ -1261,6 +1277,7 @@ def baixar_documentos_certifica(
     ao_finalizar_ciclo: Optional[
         Callable[[Page, List[Dict[str, str]]], None]
     ] = None,
+    modo_auto=False,
 ):
     """
     Abre o Certifica, aguarda o login do usuário e pergunta o tipo e o escopo do download.
@@ -1281,7 +1298,11 @@ def baixar_documentos_certifica(
                 page = browser.new_page()
                 page.goto(CERTIFICA_URL)
 
-                aguardar_login_certifica(page)
+                aguardar_login_certifica(
+                    page, mostrar_confirmacao=not modo_auto
+                )
+                if modo_auto:
+                    log_progresso(SEPARADOR_LINHA)
 
                 tipo = obter_tipo()
                 if tipo is None:
@@ -1295,9 +1316,16 @@ def baixar_documentos_certifica(
                 # "Todos" lê primeiro os retornos para estudo (1) e depois os em análise (2)
                 tipos_a_ler = ["1", "2"] if tipo == "3" else [tipo]
                 requerimentos: List[Dict[str, str]] = []
-                for tipo_atual in tipos_a_ler:
-                    requerimentos.extend(ler_requerimentos_do_tipo(page, tipo_atual))
-                log_info(f"Total de requerimentos lidos: {len(requerimentos)}.")
+                contexto_logs = (
+                    silenciar_logs_info() if modo_auto else nullcontext()
+                )
+                with contexto_logs:
+                    for tipo_atual in tipos_a_ler:
+                        requerimentos.extend(
+                            ler_requerimentos_do_tipo(page, tipo_atual)
+                        )
+                if not modo_auto:
+                    log_info(f"Total de requerimentos lidos: {len(requerimentos)}.")
 
                 # No modo específico, o usuário escolhe um único requerimento da lista lida
                 if somente_anexos:
@@ -1306,10 +1334,15 @@ def baixar_documentos_certifica(
                         return
                     requerimentos = [escolhido]
 
-                log_info(SEPARADOR_LINHA)
-                log_info("🤖 DOWNLOAD CERTIFICA - ANEXOS")
-                log_info(SEPARADOR_LINHA)
-                log_info(f"🔎 {len(requerimentos)} requerimentos encontrados nas listas")
+                if modo_auto:
+                    log_progresso(
+                        f"🔎 {len(requerimentos)} requerimentos encontrados nas listas"
+                    )
+                else:
+                    log_info(SEPARADOR_LINHA)
+                    log_info("🤖 DOWNLOAD CERTIFICA - ANEXOS")
+                    log_info(SEPARADOR_LINHA)
+                    log_info(f"🔎 {len(requerimentos)} requerimentos encontrados nas listas")
 
                 # Preserva a lista completa para localizar concluídos ao finalizar o Auto.
                 requerimentos_lidos = requerimentos
@@ -1324,22 +1357,25 @@ def baixar_documentos_certifica(
 
                 # Para cada requerimento: cria a pasta (ou renomeia, como no SCH), lê a página e grava o JSON
                 for indice, requerimento in enumerate(requerimentos, start=1):
-                    log_info(SEPARADOR_LINHA)
                     num_req = requerimento["num_req"]
-                    log_info(f"▶️  Requerimento {indice}: {num_req}")
-                    log_info(SEPARADOR_LINHA)
+                    log_progresso(SEPARADOR_LINHA)
+                    log_progresso(
+                        f"▶️  Requerimento {indice}/{len(requerimentos)}: {num_req}"
+                    )
+                    log_progresso(SEPARADOR_LINHA)
                     try:
-                        processado = processar_requerimento_certifica(
-                            page, requerimento, somente_anexos
-                        )
-                        if processado and ao_concluir_requerimento:
-                            try:
-                                ao_concluir_requerimento(num_req)
-                            except Exception as e:
-                                log_erro(
-                                    f"Erro ao analisar requerimento "
-                                    f"{num_req}: {str(e)}"
-                                )
+                        with silenciar_logs_info():
+                            processado = processar_requerimento_certifica(
+                                page, requerimento, somente_anexos
+                            )
+                            if processado and ao_concluir_requerimento:
+                                try:
+                                    ao_concluir_requerimento(num_req)
+                                except Exception as e:
+                                    log_erro(
+                                        f"Erro ao analisar requerimento "
+                                        f"{num_req}: {str(e)}"
+                                    )
                     except Exception as e:
                         log_erro(f"Erro ao processar requerimento {num_req}: {str(e)[:100]}")
                         marcar_requerimento_com_erro(num_req, str(e)[:200])

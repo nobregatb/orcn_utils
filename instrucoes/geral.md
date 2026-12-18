@@ -35,6 +35,7 @@ As funcionalidades da aplicação são:
 - Sempre que essa exigência de informar o CNPJ do Solicitante for gerada, a exigência **"CPF/CPNJ Solicitante" do Solicitante informado(s) no Certifica não consta(m) no CCT - favor verificar/corrigir, nos termos do item 6.6.8.1. do Ato nº 4083, de 31 de julho de 2020.** também deve constar no relatório de análise e, consequentemente, na coluna J (**Situação**) do `ORCN.xlsx`, além de ser incluída no Certifica. As duas exigências usam **Características Técnicas erradas** e deixam **Documento Relacionado** sem seleção.
 - Na leitura das listas do Certifica, o download e o modo Auto aguardam a atualização da lista após cada troca e percorrem todas as páginas. Caso não seja possível ler o total informado, registram erro em vez de tratar a lista como completa.
 - Ao preencher **Descrição** no modo Auto, remove o numeral, o ponto e o espaço inicial do item, transforma quebras de linha internas em espaços e, quando há subitem, conserva apenas uma quebra de linha entre o título e o subitem.
+- No modo Auto, o terminal mantém o banner inicial, a espera pelo login, a quantidade de requerimentos encontrados e pendentes, o progresso `Requerimento X/N`, o resumo final dos arquivos e os erros. Omite detalhes da leitura das listas, mensagens informativas por requerimento e etapas intermediárias de salvamento/compilação, sem remover suas chamadas de log do código.
 
 #### Automação de Reaproveitamento de Homologação
 

@@ -1,7 +1,9 @@
 import json
 import tempfile
 import unittest
-from datetime import date, timedelta
+from contextlib import redirect_stdout
+from datetime import date, datetime, timedelta
+from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
@@ -18,6 +20,7 @@ from core.downloader_certifica import (
     preencher_exigencias_certifica_auto,
 )
 from core.menu import exibir_menu
+from core.log_print import log_info
 from core.utils import processar_requerimentos_excel
 
 
@@ -145,11 +148,17 @@ class AnalisarRequerimentoAutoTest(unittest.TestCase):
             {"num_req": "00004/26", "link": "url-4"},
         ]
         pagina = MagicMock()
+        saida = StringIO()
 
-        with patch("main.carregar_log_downloads", return_value=status), patch(
-            "main.preencher_exigencias_certifica_auto"
-        ) as preencher:
+        with redirect_stdout(saida), patch(
+            "main.carregar_log_downloads", return_value=status
+        ), patch("main.preencher_exigencias_certifica_auto") as preencher:
             finalizar_ciclo_auto(pagina, requerimentos, analisador)
+
+        self.assertIn(
+            "Preenchimento de exigências (se houver):",
+            saida.getvalue(),
+        )
 
         self.assertEqual(
             analisador.analisar_requerimento_auto.call_args_list,
@@ -1257,6 +1266,7 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
 
         def processar_requerimento(_, req, somente_anexos):
             eventos.append(f"download:{req['num_req']}")
+            log_info(f"Detalhes internos de {req['num_req']}")
             return req["num_req"] == "00001/26"
 
         def analisar_requerimento(numero):
@@ -1270,12 +1280,17 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
             )
             eventos.append("finalizar")
 
-        with patch(
+        def ler_lista(_, tipo):
+            log_info(f"Abrindo lista do tipo {tipo}...")
+            return requerimentos[tipo]
+
+        saida = StringIO()
+        with redirect_stdout(saida), patch(
             "core.downloader_certifica.sync_playwright",
             return_value=gerenciador_playwright,
         ), patch("core.downloader_certifica.aguardar_login_certifica"), patch(
             "core.downloader_certifica.ler_requerimentos_do_tipo",
-            side_effect=lambda _, tipo: requerimentos[tipo],
+            side_effect=ler_lista,
         ), patch(
             "core.downloader_certifica.obter_requerimentos_pendentes",
             side_effect=lambda numeros: [n for n in numeros if n != "00003/26"],
@@ -1290,7 +1305,17 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
                 analisar_requerimento,
                 aguardar_enter=False,
                 ao_finalizar_ciclo=finalizar_ciclo,
+                modo_auto=True,
             )
+
+        log_terminal = saida.getvalue()
+        self.assertIn("⏳ 2 requerimento(s) serão processados", log_terminal)
+        self.assertIn("▶️  Requerimento 1/2: 00001/26", log_terminal)
+        self.assertIn("▶️  Requerimento 2/2: 00002/26", log_terminal)
+        self.assertNotIn("Abrindo lista do tipo", log_terminal)
+        self.assertNotIn("Total de requerimentos lidos", log_terminal)
+        self.assertNotIn("Detalhes internos de", log_terminal)
+        self.assertNotIn("DOWNLOAD CERTIFICA", log_terminal)
 
         self.assertEqual(
             eventos,
@@ -1301,6 +1326,71 @@ class BaixarCertificaComAnaliseTest(unittest.TestCase):
                 "finalizar",
                 "close",
             ],
+        )
+
+
+class FinalizarAnaliseAutoLogsTest(unittest.TestCase):
+    def test_auto_mostra_resumo_de_arquivos_sem_etapas_intermediarias(self):
+        analisador = AnalisadorRequerimentos.__new__(AnalisadorRequerimentos)
+        analisador.resultados_analise = [
+            {"numero_requerimento": "26.00001"},
+        ]
+        analisador.tempo_inicio_analise = datetime.now()
+        analisador.pasta_resultados = Path("C:/relatorios")
+        analisador.status_por_requerimento = {
+            "26.00001": "Em aprovação",
+        }
+        caminho_json = "C:/relatorios/resultados.json"
+        caminho_latex = "C:/relatorios/relatorio.tex"
+        caminho_pdf = "C:/relatorios/relatorio.pdf"
+
+        def salvar_json():
+            log_info(f"Resultados JSON salvos: {caminho_json}")
+            return caminho_json
+
+        def gerar_latex():
+            log_info(f"Relatório LaTeX gerado: {caminho_latex}")
+            return caminho_latex
+
+        def compilar_pdf(_):
+            log_info(f"Compilando LaTeX: {caminho_latex}")
+            log_info(f"PDF gerado com sucesso: {caminho_pdf}")
+            log_info("Apagando arquivo temporário")
+            return caminho_pdf
+
+        saida = StringIO()
+        with redirect_stdout(saida), patch.object(
+            analisador, "_salvar_resultados_json", side_effect=salvar_json
+        ), patch.object(
+            analisador, "_gerar_relatorio_latex", side_effect=gerar_latex
+        ), patch.object(
+            analisador, "_compilar_latex_para_pdf", side_effect=compilar_pdf
+        ), patch("core.analyzer.processar_requerimentos_excel") as processar_excel:
+            analisador._finalizar_analise(atualizar_planilha=True)
+
+        log_terminal = saida.getvalue()
+        self.assertIn("✅ Análise concluída! Processados 1", log_terminal)
+        self.assertIn(
+            f"📁 Resultados salvos em: {analisador.pasta_resultados}",
+            log_terminal,
+        )
+        self.assertIn("📊 JSON: resultados.json", log_terminal)
+        self.assertIn("📄 LaTeX: relatorio.tex", log_terminal)
+        self.assertIn("📋 PDF: relatorio.pdf", log_terminal)
+        for mensagem_suprimida in (
+            "💾 Salvando resultados JSON",
+            "Resultados JSON salvos:",
+            "📄 Gerando relatório LaTeX",
+            "Relatório LaTeX gerado:",
+            "🔄 Compilando relatório para PDF",
+            "Compilando LaTeX:",
+            "PDF gerado com sucesso:",
+            "Apagando arquivo temporário",
+            "🎉 Análise finalizada com sucesso",
+        ):
+            self.assertNotIn(mensagem_suprimida, log_terminal)
+        processar_excel.assert_called_once_with(
+            "26.00001", situacao="Em aprovação"
         )
 
 

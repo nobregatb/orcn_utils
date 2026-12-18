@@ -7,7 +7,13 @@ from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
 from datetime import datetime
 from core.utils import carregar_log_downloads
-from core.log_print import log_info, log_erro, log_erro_critico
+from core.log_print import (
+    log_info,
+    log_erro,
+    log_erro_critico,
+    log_progresso,
+    silenciar_logs_info,
+)
 from core.const import (
     BOTOES, CHROME_PATH, TBN_FILES_FOLDER, CHROME_PROFILE_DIR,
     REQUERIMENTOS_DIR_INBOX, MOSAICO_BASE_URL, BOTOES_PDF, CHROME_ARGS,
@@ -779,7 +785,18 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
             # Processa cada linha dos dados salvos
             requerimentos_processados = []
 
-            for linha_info in linhas_dados:
+            def iterar_requerimentos_silenciosamente():
+                for indice, item in enumerate(linhas_dados, start=1):
+                    numero = item["requerimento"]
+                    log_progresso(SEPARADOR_LINHA)
+                    log_progresso(
+                        f"▶️  Requerimento {indice}/{len(linhas_dados)}: {numero}"
+                    )
+                    log_progresso(SEPARADOR_LINHA)
+                    with silenciar_logs_info():
+                        yield item
+
+            for linha_info in iterar_requerimentos_silenciosamente():
                 i = linha_info['indice']
                 requerimento = linha_info['requerimento']
 
@@ -813,7 +830,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             continue
 
                     if not row_atual:
-                        log_info(f"⚠️ Requerimento {requerimento} não encontrado na lista atualizada, pulando...")
+                        log_erro(f"Requerimento {requerimento} não encontrado na lista atualizada, pulando.")
                         continue
 
                 except Exception as e:
@@ -826,12 +843,12 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                     btn = row_atual.query_selector("button[title*='Tela cheia']")
 
                 if not btn:
-                    log_info("⚠️ Botão não encontrado, pulando...")
+                    log_erro("Botão não encontrado, pulando.")
                     continue
 
                 # Clica no botão
                 if not primefaces_click(page, btn, "Visualizar em Tela cheia"):
-                    log_info("⚠️ Não foi possível clicar, pulando...")
+                    log_erro("Não foi possível clicar no botão de visualização, pulando.")
                     continue
 
                 # Aguarda carregar
@@ -1044,7 +1061,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                                 page.wait_for_selector(".ui-blockui", state="detached", timeout=15000)
                                 log_info("🔄 Buscando anexos...")
                             else:
-                                log_info("⚠️ Botão 'Anexos' não encontrado.")
+                                log_erro("Botão 'Anexos' não encontrado.")
 
                             wait_primefaces_ajax(page)
                             log_info("✅ Página de Anexos carregada")
@@ -1066,7 +1083,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                                     log_info(f"✅ Requerimento {requerimento} marcado como concluído (0 novos arquivos; anexos já existiam)")
                             else:
                                 marcar_requerimento_com_erro(requerimento, "Falhas durante o processamento dos anexos")
-                                log_info(f"⚠️ Requerimento {requerimento} marcado com erro por falhas no processamento dos anexos")
+                                log_erro(f"Requerimento {requerimento} marcado com erro por falhas no processamento dos anexos")
 
                         except Exception as e:
                             erro_msg = f"Erro ao acessar anexos: {str(e)}"
@@ -1074,7 +1091,7 @@ def baixar_documentos(RETORNO_PARA_ESTUDO):
                             marcar_requerimento_com_erro(requerimento, erro_msg)
                 else:
                     erro_msg = "iframe_element não encontrado"
-                    log_info(f"⚠️ {erro_msg}, pulando...")
+                    log_erro(f"{erro_msg}, pulando.")
                     marcar_requerimento_com_erro(requerimento, erro_msg)
                     continue
 

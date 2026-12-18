@@ -6,8 +6,8 @@ from core.downloader_certifica import (
 from core.analyzer import AnalisadorRequerimentos, analisar_requerimento
 from core.reporter import gerar_relatorio_pgd
 from core.menu import exibir_menu
-from core.log_print import log_info, log_erro, log_erro_critico
-from core.const import OPCOES_MENU, SEPARADOR_MENOR
+from core.log_print import log_info, log_erro, log_erro_critico, log_progresso
+from core.const import OPCOES_MENU, SEPARADOR_LINHA, SEPARADOR_MENOR
 from core.normas_status import iniciar_verificacao_semanal, finalizar_verificacao_semanal
 from core.utils import carregar_log_downloads
 
@@ -36,9 +36,15 @@ def consolidar_analise_auto(analisador):
     numeros_analisados = {
         resultado["numero_requerimento"] for resultado in analisador.resultados_analise
     }
-    for numero, numero_relatorio in numeros_relatorio.items():
-        if numero_relatorio in numeros_analisados:
-            continue
+    para_analisar = [
+        (numero, numero_relatorio)
+        for numero, numero_relatorio in numeros_relatorio.items()
+        if numero_relatorio not in numeros_analisados
+    ]
+    for indice, (numero, numero_relatorio) in enumerate(para_analisar, start=1):
+        log_progresso(
+            f"▶️  Requerimento {indice}/{len(para_analisar)}: {numero}"
+        )
         try:
             if not analisador.analisar_requerimento_auto(numero):
                 log_erro(f"Não foi possível analisar o requerimento concluído {numero}.")
@@ -53,6 +59,9 @@ def finalizar_ciclo_auto(page, requerimentos, analisador):
     """Gera a análise consolidada antes de cadastrar exigências no Certifica."""
     concluidos = consolidar_analise_auto(analisador)
     por_numero = {req["num_req"]: req for req in requerimentos}
+    log_progresso(SEPARADOR_LINHA)
+    log_progresso("Preenchimento de exigências (se houver):")
+    log_progresso(SEPARADOR_LINHA)
     preencher_exigencias_certifica_auto(
         page,
         [por_numero.get(numero, {"num_req": numero}) for numero in concluidos],
@@ -263,7 +272,9 @@ def main():
                 input()
 
             elif opcao == OPCOES_MENU['auto']:
-                log_info("Iniciando modo Auto para requerimentos do Certifica...")
+                log_progresso(SEPARADOR_LINHA)
+                log_progresso("🤖  Iniciando modo Auto para requerimentos do Certifica...")
+                log_progresso(SEPARADOR_LINHA)
                 analisador = AnalisadorRequerimentos()
 
                 baixar_documentos_certifica(
@@ -272,6 +283,7 @@ def main():
                     lambda _: None,
                     analisador.analisar_requerimento_auto,
                     aguardar_enter=False,
+                    modo_auto=True,
                     ao_finalizar_ciclo=lambda page, requerimentos: finalizar_ciclo_auto(
                         page, requerimentos, analisador
                     ),

@@ -3393,7 +3393,7 @@ class AnalisadorRequerimentos:
             if normas_obrigatorias_nao_citadas_ract:
                 secao_latex += (
                     "    \\item Registrar explicitamente no RACT a avaliação da conformidade, "
-                    "ou a não aplicabilidade, dos seguintes requisitos transversais vigentes aplicáveis:\n"
+                    "ou a não aplicabilidade, dos seguintes requisitos:\n"
                     "    \\begin{itemize}\n"
                 )
                 for norma in normas_obrigatorias_nao_citadas_ract:

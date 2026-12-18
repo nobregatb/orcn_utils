@@ -535,18 +535,110 @@ class ExigenciasCertificaAutoTest(unittest.TestCase):
         self.assertEqual(
             descricoes,
             [
+                '"CPF/CPNJ Solicitante" do Solicitante informado(s) no Certifica '
+                "não consta(m) no CCT - favor verificar/corrigir, nos termos do item "
+                "6.6.8.1. do Ato nº 4083, de 31 de julho de 2020.",
                 'Informar o número do CPNJ do Solicitante no CCT com o formato '
                 '"CNPJ: XX.XXX.XXX/XXXX-XX".'
             ],
         )
-        self.assertEqual(
-            sem_regra,
+        self.assertEqual(sem_regra, [])
+
+    def test_inclui_as_duas_exigencias_de_cnpj_com_mesmo_motivo_e_documento(self):
+        page = MagicMock()
+        painel = MagicMock()
+        aba_exigencias = MagicMock()
+        botao_incluir = MagicMock()
+        botao_salvar = MagicMock()
+        linhas = MagicMock()
+        exigencia_solicitante = (
+            '"CPF/CPNJ Solicitante" do Solicitante informado(s) no Certifica '
+            "não consta(m) no CCT - favor verificar/corrigir, nos termos do item "
+            "6.6.8.1. do Ato nº 4083, de 31 de julho de 2020."
+        )
+        exigencia_cnpj = (
+            'Informar o número do CPNJ do Solicitante no CCT com o formato '
+            '"CNPJ: XX.XXX.XXX/XXXX-XX".'
+        )
+        linhas.all_inner_texts.side_effect = [
+            [],
+            [f"Características Técnicas erradas {exigencia_solicitante}"],
             [
-                '1. "CPF/CPNJ Solicitante" do Solicitante informado(s) no Certifica '
-                "não consta(m) no CCT - favor verificar/corrigir, nos termos do item "
-                "6.6.8.1. do Ato nº 4083, de 31 de julho de 2020."
+                f"Características Técnicas erradas {exigencia_solicitante}",
+                f"Características Técnicas erradas {exigencia_cnpj}",
+            ],
+        ]
+        combos = MagicMock()
+        combos.count.return_value = 0
+        motivo = MagicMock()
+        documento = MagicMock()
+        combos.nth.side_effect = lambda indice: [motivo, documento][indice]
+        botao_incluir.click.side_effect = lambda: setattr(
+            combos.count, "return_value", 0
+        )
+        documento.wait_for.side_effect = lambda **_kwargs: setattr(
+            combos.count, "return_value", 2
+        )
+        descricao = MagicMock()
+
+        page.get_by_role.side_effect = lambda role, **kwargs: (
+            aba_exigencias
+            if role == "tab" and kwargs.get("name") == "Exigências"
+            else painel
+        )
+
+        def obter_controle_painel(role, **kwargs):
+            if role == "button" and kwargs.get("name") == "Incluir":
+                return botao_incluir
+            if role == "button" and kwargs.get("name") == "Salvar":
+                return botao_salvar
+            if role == "combobox":
+                return combos
+            if role == "textbox":
+                return descricao
+            if role == "row":
+                return linhas
+            raise AssertionError(f"Controle inesperado: {role} {kwargs}")
+
+        painel.get_by_role.side_effect = obter_controle_painel
+        situacao = (
+            "Exigência:\n"
+            f"1. {exigencia_solicitante}\n"
+            f"2. {exigencia_cnpj}"
+        )
+
+        with patch(
+            "core.downloader_certifica.carregar_log_downloads",
+            return_value={"00001/26": {"status": "completed"}},
+        ), patch("core.downloader_certifica.log_info"), patch(
+            "core.downloader_certifica.log_erro"
+        ) as log_erro:
+            preencher_exigencias_certifica_auto(
+                page,
+                [{"num_req": "00001/26", "link": "url-1"}],
+                {"26.00001": situacao},
+            )
+
+        self.assertEqual(
+            motivo.select_option.call_args_list,
+            [
+                call(label="Características Técnicas erradas"),
+                call(label="Características Técnicas erradas"),
             ],
         )
+        self.assertEqual(
+            documento.select_option.call_args_list,
+            [
+                call(label="-- Selecione --"),
+                call(label="-- Selecione --"),
+            ],
+        )
+        self.assertEqual(
+            descricao.fill.call_args_list,
+            [call(exigencia_solicitante), call(exigencia_cnpj)],
+        )
+        self.assertEqual(botao_salvar.click.call_count, 2)
+        log_erro.assert_not_called()
 
     def test_reconhece_email_anatel_e_modelos_conforme_cct(self):
         situacao = (

@@ -79,6 +79,7 @@ PREFIXOS_EXIGENCIAS_COM_FORMULARIO = (
     ),
     "Informar nome(s) do(s) modelo(s) conforme CCT",
     'Informar o número do CPNJ do Solicitante no CCT com o formato "CNPJ:',
+    '"CPF/CPNJ Solicitante" do Solicitante informado(s) no Certifica',
 )
 
 
